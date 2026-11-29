@@ -1,4 +1,4 @@
-import { type FieldDefinition, ITEM_STATUSES, type ItemStatus } from "@mycollections/core";
+import { type FieldDefinition, ITEM_IMPORT_MAX_CELL_LENGTH, ITEM_STATUSES, type ItemStatus } from "@mycollections/core";
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ItemInput } from "../lib/api-client.js";
@@ -45,6 +45,23 @@ interface DynamicItemFormProps {
    * The row editor passes nothing: it closes on save rather than clearing.
    */
   resetSignal?: number;
+}
+
+/**
+ * A web address the server takes (#465): http or https, in any case. Browsers
+ * accept any scheme in `type="url"` — javascript:, ftp:, mailto: — and the
+ * server refuses those, so the form says so first. `pattern` is matched whole.
+ */
+const WEB_ADDRESS_PATTERN = "[hH][tT][tT][pP][sS]?://.+";
+
+/**
+ * The multiselect choices an item was saved with that the field no longer
+ * offers (#465). They stay ticked, and stay on screen once cleared, so an edit
+ * can keep or drop them; hidden, they would ride along with no way to remove them.
+ */
+function staleChoices(field: FieldDefinition, saved: unknown): string[] {
+  if (field.type !== "multiselect" || !Array.isArray(saved)) return [];
+  return saved.filter((choice): choice is string => typeof choice === "string" && !field.options.includes(choice));
 }
 
 function toDraft(field: FieldDefinition, raw: unknown): DraftValue {
@@ -177,6 +194,7 @@ export function DynamicItemForm({
           inputId={scopedId(idPrefix, "field", field.id)}
           value={values[field.id] ?? ""}
           onChange={(v) => setValue(field.id, v)}
+          staleChoices={staleChoices(field, initialValues[field.id])}
         />
       ))}
 
@@ -200,9 +218,11 @@ interface FieldControlProps {
   inputId: string;
   value: DraftValue;
   onChange: (value: DraftValue) => void;
+  /** A multiselect's saved choices that are no longer among its options. */
+  staleChoices: readonly string[];
 }
 
-function FieldControl({ field, inputId, value, onChange }: FieldControlProps) {
+function FieldControl({ field, inputId, value, onChange, staleChoices }: FieldControlProps) {
   if (field.type === "boolean") {
     return (
       <div className="form-row">
@@ -252,7 +272,7 @@ function FieldControl({ field, inputId, value, onChange }: FieldControlProps) {
     return (
       <fieldset className="form-row">
         <legend>{field.label}</legend>
-        {field.options.map((opt) => (
+        {[...field.options, ...staleChoices].map((opt) => (
           <label key={opt} className="checkbox-row">
             <input
               type="checkbox"
@@ -287,6 +307,8 @@ function FieldControl({ field, inputId, value, onChange }: FieldControlProps) {
         onChange={(e) => onChange(e.target.value)}
         required={field.required}
         step={field.type === "currency" ? "0.01" : undefined}
+        maxLength={inputType === "number" || inputType === "date" ? undefined : ITEM_IMPORT_MAX_CELL_LENGTH}
+        pattern={inputType === "url" ? WEB_ADDRESS_PATTERN : undefined}
       />
     </div>
   );

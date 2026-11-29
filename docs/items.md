@@ -20,6 +20,8 @@ Details for each flow will land with their respective feature issues.
 
 Every item has a **status**: **Owned**, **Wanted** or **Ordered**. A new item starts as Owned — or as Wanted if you add it while the **Remaining** tab is selected, so it appears in the tab you are looking at. You can change the status before saving, and at any time afterwards by editing the item.
 
+Each value has to fit its field: a choice the field offers, a rating within its range, a web address that starts with `http://` or `https://`, and text of at most 10,000 characters. A required field has to be filled in. Values that don't fit aren't saved.
+
 ## Importing items from a CSV file
 
 To add many items at once, choose **Import CSV** on a collection's page and pick a CSV file. Most spreadsheets can save one: use **CSV UTF-8** if your spreadsheet offers it.
@@ -68,6 +70,8 @@ If the change cannot be saved, the row says so and the item keeps its status, so
 ## Editing an item
 
 _How to edit fields, attach images, add notes, and so on._
+
+Changing a collection's fields never locks you out of its older items. If a select field drops an option, a rating's maximum goes down, or a field becomes required, items saved before the change keep their values, and you can still edit their other fields. A multiselect still shows a choice the field no longer offers, ticked, so you can keep it or clear it. A value you change has to fit the field as it is now.
 
 If an edit means the item no longer belongs in the list you are looking at — you change an owned item to Wanted while on the **Collected** tab, say, or a search no longer matches its new name — it is saved and leaves the list, and the app says why it is not shown.
 

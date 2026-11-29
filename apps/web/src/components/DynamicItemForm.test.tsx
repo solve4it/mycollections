@@ -185,3 +185,50 @@ describe("DynamicItemForm", () => {
     for (const el of document.querySelectorAll("[id]")) expect(el.id).not.toMatch(/\s/);
   });
 });
+
+describe("DynamicItemForm keeps to what the server takes (#465)", () => {
+  const CHECKED: FieldDefinition[] = [
+    { id: "notes", label: "Notes", type: "text", required: false },
+    { id: "site", label: "Site", type: "url", required: false },
+    { id: "cover", label: "Cover", type: "image", required: false },
+    { id: "colors", label: "Colors", type: "multiselect", required: false, options: ["Red", "Green"] },
+  ];
+
+  it("caps text at the server's length, and takes only http(s) web addresses", () => {
+    render(<DynamicItemForm fields={CHECKED} onSubmit={vi.fn()} />);
+    expect(screen.getByLabelText("Notes")).toHaveAttribute("maxLength", "10000");
+    for (const name of ["Site", "Cover"]) {
+      const input = screen.getByLabelText(name) as HTMLInputElement;
+      expect(input).toHaveAttribute("maxLength", "10000");
+      const accepts = (value: string) => {
+        fireEvent.change(input, { target: { value } });
+        return !input.validity.patternMismatch;
+      };
+      expect([accepts("https://example.com/a"), accepts("HTTP://example.com"), accepts("javascript:alert(1)")]).toEqual(
+        [true, true, false],
+      );
+    }
+  });
+
+  it("shows a choice the field no longer offers, ticked, so the edit can keep or drop it", () => {
+    const onSubmit = vi.fn();
+    render(<DynamicItemForm fields={CHECKED} onSubmit={onSubmit} initialValues={{ colors: ["Blue", "Red"] }} />);
+    const colors = screen.getByRole("group", { name: "Colors" });
+    expect(
+      within(colors)
+        .getAllByRole("checkbox")
+        .map((box) => [(box as HTMLInputElement).labels?.[0]?.textContent, (box as HTMLInputElement).checked]),
+    ).toEqual([
+      ["Red", true],
+      ["Green", false],
+      ["Blue", true],
+    ]);
+    fireEvent.click(within(colors).getByRole("checkbox", { name: "Green" }));
+    fireEvent.click(screen.getByRole("button", { name: /save/i }));
+    expect(onSubmit.mock.calls[0]?.[0].fields.colors).toEqual(["Blue", "Red", "Green"]);
+    fireEvent.click(within(colors).getByRole("checkbox", { name: "Blue" }));
+    fireEvent.click(screen.getByRole("button", { name: /save/i }));
+    expect(onSubmit.mock.calls[1]?.[0].fields.colors).toEqual(["Red", "Green"]);
+    expect(within(colors).queryByRole("checkbox", { name: "Blue" })).toBeInTheDocument();
+  });
+});
