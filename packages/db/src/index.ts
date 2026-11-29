@@ -22,6 +22,7 @@ export {
   type UpdateCollectionInput,
 } from "./repositories/collections.js";
 export {
+  type CheckedItemWriteResult,
   type CollectionItemTally,
   type CreateItemInput,
   type ImportRowInput,

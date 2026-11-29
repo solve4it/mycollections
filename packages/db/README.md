@@ -36,7 +36,7 @@ Later phases add their own tables via new migrations: `share_links` (#48), `plug
 `listByCollection(id, { filters })` takes core's `ItemFilter[]` (`in`, `all`, `gte`, `lte`, `eq`, `empty`; see `apps/api/README.md` for which suits which field type). Every condition is built by `filterCondition` and follows three rules:
 
 - **Parenthesised.** Drizzle's `and()` does not wrap raw `sql` fragments, so an `OR` inside one — `empty` has three — would escape the collection and trash conditions. `items-filter.test.ts` holds a leak regression for every op that fails without the parentheses.
-- **Type-guarded with `json_type`.** SQLite sorts text above every number, and `json_each` over a scalar yields the scalar, so unguarded comparisons match the wrong shapes. The API does not check item fields against the schema, so any shape can be stored.
+- **Type-guarded with `json_type`.** SQLite sorts text above every number, and `json_each` over a scalar yields the scalar, so unguarded comparisons match the wrong shapes. The API's create and edit check item fields against the schema (`createChecked`/`updateChecked`, #465), but items saved before that, restored from a backup, or written through the unchecked `create`/`update` can hold any shape.
 - **Never throws.** Only paths built from the collection's own field ids reach SQL; anything else is an `InvalidItemQueryError` with fixed text. `json_each` columns are always qualified, since `json_each` has an `id` column of its own.
 
 `renameTag` and `removeTag` rewrite a tag across a collection's items (trashed ones included) in one transaction; their JavaScript match is `foldTag`, a copy of SQLite's rule — trim spaces only, fold ASCII only — so they change exactly the tags filters and suggestions treat as one. A rename into an existing tag merges, and items left unchanged are not written. Tags compare without case (`COLLATE NOCASE`, ASCII only); select and multiselect values are the schema's options and compare as stored. `tagValues(id, fieldId)` counts the tags in use for suggestions — only tags a filter can ask for (trimmed, 1–200 characters, no control characters), so every suggestion finds its items. Stored values are compared trimmed, and a date bound only matches text that starts with a padded `YYYY-MM-DD`.
@@ -87,7 +87,8 @@ const quarters = await handle.collections.create({
   isFiniteSet: true,
   targetCount: 50, // only a finite set may have one; null (the default) is "size unknown"
 });
-const item = await handle.items.create({ collectionId: collection.id, fields: { title: "Dune" } });
+const item = await handle.items.create({ collectionId: collection.id, fields: { title: "Dune" } }); // unchecked
+const checked = handle.items.createChecked({ collectionId: collection.id, fields: { title: "Emma" } }); // #465: { ok, item } or { ok: false, reason }
 const hits = await handle.items.findByFieldValue(collection.id, "title", "Dune"); // json_extract()
 
 handle.close();

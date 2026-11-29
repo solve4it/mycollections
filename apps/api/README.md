@@ -92,6 +92,14 @@ A repeated `q`, `sort` or `filter` is a `400`, never one value silently winning.
 
 In dev mode, OpenAPI docs are available at `GET /api/docs`.
 
+### Creating and editing an item (#465)
+
+`POST /api/collections/:id/items` and `PATCH /api/collections/:id/items/:itemId` check `fields` against the collection's current fields with core's `checkItemFields()` — the rules a CSV import row meets. Every key must be one of the collection's fields, every value must have its field's shape (an image field holds an `http(s)` web address, as a url field does), and every required field must be filled. Fields left out get their empty value, so a stored item has one key per field. A PATCH that sends `fields` replaces them whole; one that sends only `status` checks nothing.
+
+An edit keeps any value it sends back exactly as stored, even one today's fields would refuse: an option since removed, a rating over a lowered maximum, a field made required later, a deleted field's key. The item form sends every field, so refusing those would leave old items impossible to edit. A multiselect may keep its old choices while the edit ticks current ones. A value the edit changes is checked.
+
+A refusal is `400 { message: "Invalid item", issue }`, where `issue` is `invalid`, `required`, `too-long` or `unknown-field` — never a value or a field id. The collection, the item and the write share one transaction, so a refusal or a 404 writes nothing, and the fields cannot change between the check and the write.
+
 ### Importing items from a CSV file (#44)
 
 The browser reads the CSV file, maps its columns and types each cell with core's `coerceCell()`, then sends the rows that converted: `{ items: [{ status?, fields }] }`, at most 10,000 rows in a body of at most 32 MiB. The server never re-reads strings. In one transaction, it reads the collection and re-checks every row against the collection's current fields with core's `checkImportedFields()`. Every key must be one of the collection's fields, every value must have its field's shape, and every required field must be filled. Then it adds them all, or none. Fields a row leaves out get the empty value the item form stores. A missing status is `owned`.

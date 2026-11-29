@@ -48,7 +48,8 @@ export type ImportRowsResult =
  */
 export type CheckedItemWriteResult =
   | { ok: true; item: Item }
-  | { ok: false; reason: "collection-not-found" | "item-not-found" }
+  | { ok: false; reason: "collection-not-found" }
+  | { ok: false; reason: "item-not-found" }
   | { ok: false; reason: "invalid"; issue: ImportIssue | "unknown-field" };
 
 /** A collection's live items and the owned ones among them — the dashboard's numbers (#42). */
@@ -687,7 +688,7 @@ export class ItemsRepository {
    * One transaction: find the items whose tags hold `needle` with the filter's
    * own SQL test, rewrite each list in JavaScript, and write back only those
    * that changed. Non-text elements stay as they are, and a value that is not
-   * a list is skipped — the API does not check item fields against the schema.
+   * a list is skipped — items saved before #465, or restored from a backup, may hold any shape.
    * The update trigger reindexes each written row for search.
    */
   #rewriteTags(

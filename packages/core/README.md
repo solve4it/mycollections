@@ -58,7 +58,7 @@ Items that compare equal keep insertion order in the sort's own direction, so a 
 
 ### Importing items from a table (#44)
 
-`item-import.ts` holds the one set of rules the CSV import uses in two places: the browser turns each cell into a typed value for its preview with `coerceCell()`, and the API re-checks the typed rows it receives with `checkImportedFields()`. The server never re-reads strings, so the preview and the import cannot disagree.
+`item-import.ts` holds the one set of rules the CSV import uses in two places: the browser turns each cell into a typed value for its preview with `coerceCell()`, and the API re-checks the typed rows it receives with `checkImportedFields()`. The server never re-reads strings, so the preview and the import cannot disagree. `checkItemFields()` is the same check for a single create or edit (#465); given the item's stored fields, it keeps any value an edit sends back unchanged, so an item saved under older fields stays editable.
 
 | Field type      | A cell is read as                                                                                                     | Empty cell |
 | --------------- | --------------------------------------------------------------------------------------------------------------------- | ---------- |
