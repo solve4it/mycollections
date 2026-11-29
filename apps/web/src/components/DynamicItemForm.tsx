@@ -61,7 +61,10 @@ const WEB_ADDRESS_PATTERN = "[hH][tT][tT][pP][sS]?://.+";
  */
 function staleChoices(field: FieldDefinition, saved: unknown): string[] {
   if (field.type !== "multiselect" || !Array.isArray(saved)) return [];
-  return saved.filter((choice): choice is string => typeof choice === "string" && !field.options.includes(choice));
+  const stale = saved.filter(
+    (choice): choice is string => typeof choice === "string" && !field.options.includes(choice),
+  );
+  return [...new Set(stale)];
 }
 
 function toDraft(field: FieldDefinition, raw: unknown): DraftValue {
@@ -195,6 +198,7 @@ export function DynamicItemForm({
           value={values[field.id] ?? ""}
           onChange={(v) => setValue(field.id, v)}
           staleChoices={staleChoices(field, initialValues[field.id])}
+          savedText={toDraft(field, initialValues[field.id])}
         />
       ))}
 
@@ -220,9 +224,15 @@ interface FieldControlProps {
   onChange: (value: DraftValue) => void;
   /** A multiselect's saved choices that are no longer among its options. */
   staleChoices: readonly string[];
+  /**
+   * The value as the item was saved. A web address saved before the http(s) rule
+   * stays as it is unless the user changes it: the server keeps an unchanged
+   * value, so the form must not refuse to send it.
+   */
+  savedText: DraftValue;
 }
 
-function FieldControl({ field, inputId, value, onChange, staleChoices }: FieldControlProps) {
+function FieldControl({ field, inputId, value, onChange, staleChoices, savedText }: FieldControlProps) {
   if (field.type === "boolean") {
     return (
       <div className="form-row">
@@ -308,7 +318,7 @@ function FieldControl({ field, inputId, value, onChange, staleChoices }: FieldCo
         required={field.required}
         step={field.type === "currency" ? "0.01" : undefined}
         maxLength={inputType === "number" || inputType === "date" ? undefined : ITEM_IMPORT_MAX_CELL_LENGTH}
-        pattern={inputType === "url" ? WEB_ADDRESS_PATTERN : undefined}
+        pattern={inputType === "url" && value !== savedText ? WEB_ADDRESS_PATTERN : undefined}
       />
     </div>
   );

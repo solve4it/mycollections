@@ -231,4 +231,21 @@ describe("DynamicItemForm keeps to what the server takes (#465)", () => {
     expect(onSubmit.mock.calls[1]?.[0].fields.colors).toEqual(["Red", "Green"]);
     expect(within(colors).queryByRole("checkbox", { name: "Blue" })).toBeInTheDocument();
   });
+
+  it("lets an item keep a web address saved before the http(s) rule, and checks one the user types", () => {
+    render(<DynamicItemForm fields={CHECKED} onSubmit={vi.fn()} initialValues={{ site: "ftp://example.com/a" }} />);
+    const site = screen.getByLabelText("Site") as HTMLInputElement;
+    expect(site.validity.patternMismatch).toBe(false);
+    fireEvent.change(site, { target: { value: "ftp://example.com/b" } });
+    expect(site.validity.patternMismatch).toBe(true);
+    fireEvent.change(site, { target: { value: "ftp://example.com/a" } });
+    expect(site.validity.patternMismatch).toBe(false);
+  });
+
+  it("shows a stale choice saved twice once", () => {
+    render(<DynamicItemForm fields={CHECKED} onSubmit={vi.fn()} initialValues={{ colors: ["Blue", "Blue"] }} />);
+    expect(
+      within(screen.getByRole("group", { name: "Colors" })).getAllByRole("checkbox", { name: "Blue" }),
+    ).toHaveLength(1);
+  });
 });

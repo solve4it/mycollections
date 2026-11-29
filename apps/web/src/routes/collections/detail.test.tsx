@@ -8,7 +8,8 @@ import { authenticatedRoute } from "../_authenticated.js";
 import { collectionDetailRoute } from "./$id.js";
 import { editCollectionRoute } from "./edit.js";
 
-vi.mock("../../lib/api-client.js", () => ({
+vi.mock("../../lib/api-client.js", async (importOriginal) => ({
+  ApiError: (await importOriginal<typeof import("../../lib/api-client.js")>()).ApiError,
   getCollection: vi.fn(),
   listItems: vi.fn(),
   createItem: vi.fn(),
@@ -21,6 +22,7 @@ vi.mock("../../lib/api-client.js", () => ({
 }));
 
 import {
+  ApiError,
   createItem,
   deleteItem,
   fetchMediaBlob,
@@ -548,6 +550,36 @@ describe("CollectionDetailPage", () => {
       // the edit away, which is exactly the silent loss this issue is about.
       expect(within(row).getByLabelText("Title")).toHaveValue("Ocarina");
       expect(within(row).getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+    });
+
+    // #465: the server checks values against the fields, and a few it refuses
+    // get past the browser (an empty required multiselect, "me@localhost").
+    // "Check that the server is running" would send the user the wrong way.
+    it("says the values do not fit when the server refuses an add, not that it is unreachable", async () => {
+      vi.mocked(createItem).mockRejectedValue(new ApiError(400));
+      renderDetail();
+      fireEvent.change(await screen.findByLabelText("Title"), { target: { value: "Mario" } });
+      fireEvent.click(screen.getByRole("button", { name: /save/i }));
+      await waitFor(() =>
+        expect(screen.getByRole("alert")).toHaveTextContent(
+          "Could not add this item. A value doesn’t fit its field — check each one, then save again.",
+        ),
+      );
+    });
+
+    it("says the values do not fit when the server refuses an edit", async () => {
+      vi.mocked(listItems).mockResolvedValue([ITEM]);
+      vi.mocked(updateItem).mockRejectedValue(new ApiError(400));
+      renderDetail();
+      await screen.findByText("Zelda");
+      fireEvent.click(screen.getByRole("button", { name: /edit/i }));
+      const row = screen.getAllByRole("listitem")[0] as HTMLElement;
+      fireEvent.click(within(row).getByRole("button", { name: "Save" }));
+      await waitFor(() =>
+        expect(within(row).getByRole("alert")).toHaveTextContent(
+          "Could not save your changes to this item. A value doesn’t fit its field — your edits are still here; check each one, then save again.",
+        ),
+      );
     });
 
     it("reports a failed delete instead of leaving the row unexplained", async () => {
