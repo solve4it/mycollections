@@ -8,9 +8,9 @@
     "type": "git",
     "url": "https://github.com/solve4it/mycollections.git"
   },
-  "packageManager": "pnpm@12.21.0+sha512.66fd8278ee28935ce951792d34367ff3af5c432a2756445823029533835b8da529bbe0be5130afd56ed0713fb8789e47bad82d93bd5ae2fe54b15562d6276ef0",
+  "packageManager": "pnpm@12.25.1+sha512.a6c677d7034d3d79af136f33db33cd6d4133d73fa565a06bd64a8f096d2537dd87a08d68e18ff377771ff51c18e2ec31be03b44670eb19e241890eae3aed016a",
   "engines": {
-    "node": ">=26.13.1"
+    "node": ">=26.14.0"
   },
   "scripts": {
     "dev": "turbo run dev",
@@ -31,15 +31,15 @@
     "*.{js,jsx,ts,tsx,json,md,css,html}": "cspell --no-must-find-files"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.8",
-    "@commitlint/cli": "^21.2.4",
-    "@commitlint/config-conventional": "^21.2.4",
-    "cspell": "^10.5.1",
+    "@biomejs/biome": "^2.6.9",
+    "@commitlint/cli": "^21.3.0",
+    "@commitlint/config-conventional": "^21.3.0",
+    "cspell": "^10.6.0",
     "husky": "^9.1.7",
-    "lint-staged": "^17.6.1",
-    "turbo": "^2.11.11",
+    "lint-staged": "^17.6.3",
+    "turbo": "^2.11.13",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.2"
   },
   "version": "0.0.9"
 }
