@@ -32,12 +32,12 @@
     "@fastify/multipart": "^10.1.9",
     "@fastify/sensible": "^6.0.8",
     "@fastify/swagger": "^9.9.5",
-    "@fastify/swagger-ui": "^6.1.4",
+    "@fastify/swagger-ui": "^6.1.5",
     "@mycollections/auth": "workspace:*",
     "@mycollections/core": "workspace:*",
     "@mycollections/db": "workspace:*",
     "fastify": "^5.12.8",
-    "sharp": "0.35.5",
+    "sharp": "0.35.6",
     "yauzl": "3.4.0",
     "yazl": "3.3.1"
   },
@@ -46,6 +46,6 @@
     "@types/yazl": "3.3.1",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.2"
   }
 }
