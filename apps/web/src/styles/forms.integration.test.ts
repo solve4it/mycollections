@@ -93,11 +93,17 @@ describe("form controls", () => {
     expect(paints(box, "background")).toBeUndefined();
   });
 
-  it("styles the file picker that Settings uses", () => {
-    const row = mount('<div class="import-row"><input type="file" class="touch-target"></div>');
-    const file = row.querySelector('input[type="file"]');
-    if (!file) throw new Error("fixture is missing the file input");
-    expect(paints(file, "color")).toBe("var(--ink)");
+  it("styles the restore row's file name (#337)", () => {
+    // The picker is a .button-quiet like Export; the row beside it shows the
+    // chosen file's name, muted, and must no longer mute the button.
+    const row = mount(
+      '<div class="import-row"><button type="button" class="touch-target button-quiet">Choose backup file</button><span class="import-file-name">x.zip</span></div>',
+    );
+    const button = row.querySelector("button");
+    const name = row.querySelector(".import-file-name");
+    if (!button || !name) throw new Error("fixture is missing the button or the name");
+    expect(paints(name, "color")).toBe("var(--ink-muted)");
+    expect(paints(button, "color")).toBe("var(--ink)");
   });
 
   it("styles the setup screen's token field", () => {
