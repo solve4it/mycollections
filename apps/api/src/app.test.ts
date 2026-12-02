@@ -3,6 +3,7 @@ import type { ErrorReporter } from "@mycollections/core";
 import { type DatabaseHandle, openDatabase } from "@mycollections/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildApp } from "./app.js";
+import { FailureThrottle } from "./auth-failures.js";
 
 const TEST_TOKEN = "test-token-abc123";
 
@@ -557,5 +558,148 @@ describe("request logging (#41)", () => {
     expect(status).toBe(404);
     expect(lines.length).toBeGreaterThan(0);
     expect(lines.join("")).not.toContain("do-not-report");
+  });
+});
+
+describe("authentication failures (#247)", () => {
+  const WRONG = "Bearer WRONG-canary-7f3a9e";
+
+  /** A throttle whose holds are recorded rather than waited out. */
+  function recordingThrottle(options: ConstructorParameters<typeof FailureThrottle>[0] = {}) {
+    const sleeps: number[] = [];
+    const throttle = new FailureThrottle({
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
+      ...options,
+    });
+    return { throttle, sleeps };
+  }
+
+  function get(app: Awaited<ReturnType<typeof buildApp>>, url: string, authorization?: string) {
+    return app.inject({ method: "GET", url, headers: authorization === undefined ? {} : { authorization } });
+  }
+
+  it("delays failures past the tenth with a doubling hold, and keeps the 401 byte-identical", async () => {
+    const { throttle, sleeps } = recordingThrottle();
+    const app = await buildApp({ db: handle, token: TEST_TOKEN, authFailures: throttle });
+    const responses = [];
+    for (let i = 0; i < 15; i++) responses.push(await get(app, "/api/collections", WRONG));
+    for (const res of responses) {
+      expect(res.statusCode).toBe(401);
+      expect(res.json()).toStrictEqual({ error: "Unauthorized" });
+      expect(res.headers["retry-after"]).toBeUndefined();
+      expect(Object.keys(res.headers).filter((name) => name.startsWith("x-ratelimit"))).toEqual([]);
+    }
+    expect(Object.keys(responses[14]?.headers ?? {}).sort()).toEqual(Object.keys(responses[0]?.headers ?? {}).sort());
+    expect(sleeps).toEqual([250, 500, 1000, 2000, 4000]);
+  });
+
+  it("never delays the correct token, and a success does not reset the count", async () => {
+    const { throttle, sleeps } = recordingThrottle();
+    const app = await buildApp({ db: handle, token: TEST_TOKEN, authFailures: throttle });
+    for (let i = 0; i < 40; i++) await get(app, "/api/collections", WRONG);
+    expect(sleeps).toHaveLength(30);
+    const ok = await get(app, "/api/collections", `Bearer ${TEST_TOKEN}`);
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json()).toEqual([]);
+    expect(sleeps).toHaveLength(30);
+    await get(app, "/api/collections", WRONG);
+    expect(sleeps.slice(30)).toEqual([5000]);
+  });
+
+  it("leaves /api/health alone while failures are being delayed", async () => {
+    const { throttle, sleeps } = recordingThrottle();
+    const app = await buildApp({ db: handle, token: TEST_TOKEN, authFailures: throttle });
+    for (let i = 0; i < 40; i++) await get(app, "/api/collections", WRONG);
+    const before = sleeps.length;
+    for (const url of ["/api/health", "/api/health?probe=1"]) {
+      const res = await get(app, url);
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual({ status: "ok" });
+    }
+    expect(sleeps).toHaveLength(before);
+  });
+
+  it("counts a missing header and a wrong-length token like a wrong token", async () => {
+    const { throttle, sleeps } = recordingThrottle();
+    const app = await buildApp({ db: handle, token: TEST_TOKEN, authFailures: throttle });
+    for (let i = 0; i < 10; i++) expect((await get(app, "/api/collections")).statusCode).toBe(401);
+    expect(sleeps).toEqual([]);
+    expect((await get(app, "/api/collections", "Bearer abc")).statusCode).toBe(401);
+    expect(sleeps).toEqual([250]);
+  });
+
+  it("does not count an unknown path, which answers 404 from outside the authenticated scope", async () => {
+    const { throttle, sleeps } = recordingThrottle();
+    const app = await buildApp({ db: handle, token: TEST_TOKEN, authFailures: throttle });
+    for (let i = 0; i < 20; i++) expect((await get(app, "/api/nope", WRONG)).statusCode).toBe(404);
+    expect(throttle.failures).toBe(0);
+    expect(sleeps).toEqual([]);
+  });
+
+  it("sends a held 401 at once when the app closes", async () => {
+    let holding: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      holding = resolve;
+    });
+    const throttle = new FailureThrottle({
+      freeFailures: 0,
+      sleep: (_ms, signal) =>
+        new Promise<void>((resolve) => {
+          holding();
+          signal.addEventListener("abort", () => resolve(), { once: true });
+        }),
+    });
+    // A real listening server, not inject: Fastify's own server.close() waits
+    // for in-flight requests, and a held reply is one. inject has no server, so
+    // it cannot tell whether the holds are released before that wait or after.
+    const app = await buildApp({ db: handle, token: TEST_TOKEN, authFailures: throttle });
+    const address = await app.listen({ port: 0, host: "127.0.0.1" });
+    const pending = fetch(`${address}/api/collections`, {
+      headers: { authorization: WRONG, connection: "close" },
+    });
+    await held;
+    const closing = app.close();
+    const res = await pending;
+    await closing;
+    expect(res.status).toBe(401);
+    expect(await res.json()).toStrictEqual({ error: "Unauthorized" });
+  }, 5_000);
+
+  it("logs one warning with allowlisted fields, nothing at error level, and never the credential", async () => {
+    const { Writable } = await import("node:stream");
+    const { buildLoggerOptions } = await import("./logger.js");
+    const lines: string[] = [];
+    const stream = new Writable({
+      write(chunk, _encoding, done) {
+        lines.push(String(chunk));
+        done();
+      },
+    });
+    const { throttle } = recordingThrottle();
+    const app = await buildApp({
+      db: handle,
+      token: TEST_TOKEN,
+      authFailures: throttle,
+      logger: { ...buildLoggerOptions({ level: "info" }), stream },
+    });
+    for (let i = 0; i < 12; i++) await get(app, "/api/collections", WRONG);
+    await app.close();
+    const entries = lines.map((line) => JSON.parse(line) as Record<string, unknown>);
+    const warnings = entries.filter((entry) => entry.level === 40);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatchObject({
+      msg: "repeated authentication failures; delaying 401 responses",
+      failures: 11,
+      delayMs: 250,
+      route: "/api/collections",
+      method: "GET",
+    });
+    expect(entries.filter((entry) => (entry.level as number) >= 50)).toEqual([]);
+    const log = lines.join("");
+    expect(log).not.toContain("WRONG-canary-7f3a9e");
+    expect(log).not.toContain("Bearer");
+    expect(log).not.toContain('"headers"');
   });
 });

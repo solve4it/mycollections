@@ -1,4 +1,5 @@
 import type { FastifyInstance } from "fastify";
+import type { FailureThrottle } from "../auth-failures.js";
 import { PAIRING_CODE_PATTERN, type PairingCodes } from "../pairing.js";
 
 export interface PairingOptions {
@@ -15,9 +16,17 @@ export interface PairingOptions {
  * loopback bind alone. Everywhere else the route does not exist and answers 404.
  *
  * Every failure is the same `401 {"error":"Unauthorized"}` the bearer guard sends, so a
- * response says nothing about whether a code was wrong, used or expired.
+ * response says nothing about whether a code was wrong, used or expired. Those failures
+ * share the bearer guard's failure throttle (#247): counted in the same bucket and held
+ * past the free ones. The live code is never delayed, and a malformed request (400) is
+ * not counted. The code's security rests on its 256 bits, not on the throttle.
  */
-export async function registerPairRoute(app: FastifyInstance, token: string, pairing: PairingOptions) {
+export async function registerPairRoute(
+  app: FastifyInstance,
+  token: string,
+  pairing: PairingOptions,
+  throttle: FailureThrottle,
+) {
   app.post<{ Body: { code: string } }>(
     "/api/pair",
     {
@@ -40,6 +49,7 @@ export async function registerPairRoute(app: FastifyInstance, token: string, pai
     },
     async (request, reply) => {
       if (!pairing.codes.redeem(request.body.code)) {
+        await throttle.failed(request);
         return reply.code(401).send({ error: "Unauthorized" });
       }
       pairing.onPaired();

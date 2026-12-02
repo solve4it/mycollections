@@ -4,10 +4,11 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
  * One-time pairing codes (#241), the Jupyter-style link that hands a browser the device
  * token without anyone copying it out of a terminal.
  *
- * Deliberately long rather than easy to type: 256 bits cannot be guessed, so pairing needs no
- * rate limiter (#247) — and on a loopback API an IP-keyed limiter is one global bucket,
- * which would only give a local process a way to stop the owner pairing. For the same
- * reason a wrong guess never burns the real code.
+ * Deliberately long rather than easy to type: 256 bits cannot be guessed, and the code's
+ * security rests on that. Failures share the authentication-failure throttle (#247),
+ * which delays them and logs a warning but never refuses the live code. Never shorten the
+ * code without adding a per-code attempt budget (retire it after 5 wrong tries). A wrong
+ * guess never burns the real code, so a local process cannot stop the owner pairing.
  */
 
 /** How long a code stays redeemable. Restarting the API mints a fresh one. */
