@@ -11,6 +11,11 @@ const NAV_ITEM_DEFS: Array<{ to: "/collections" | "/settings"; labelKey: string;
   { to: "/settings", labelKey: "nav_settings", icon: "settings" },
 ];
 
+/** The repo's own license text, which is the license that governs this build. */
+const LICENSE_URL = "https://github.com/solve4it/mycollections/blob/main/LICENSE";
+/** SITE + BASE in apps/docs/site.mjs; the docs header links on to the repo. */
+const DOCS_URL = "https://solve4it.github.io/mycollections/";
+
 /** One nav destination, which both the sidebar and the bottom bar render. */
 type NavTo = (typeof NAV_ITEM_DEFS)[number]["to"];
 
@@ -313,24 +318,42 @@ export function Shell({ children }: ShellProps) {
                 </NavLink>
               ))}
             </div>
-            {/* The version is build-time injected (see vite.config.ts), so it is
-              interpolated rather than translated; only the label is a key. */}
-            <div className="sidebar-foot">{t("local_first_footer", { version: __APP_VERSION__ })}</div>
+            <div className="sidebar-foot">{t("local_first_stamp")}</div>
           </nav>
         )}
 
-        {/* tabIndex={-1} is what makes the skip link work: Safari and Firefox
-            scroll to a fragment target but leave focus behind unless the target
-            can hold it, so without this the link moves the viewport and nothing
-            else (WCAG 2.4.1). -1 keeps it out of the tab order. */}
-        {/* The provider adds no element of its own — it is how the screen inside
-            hands its own name back out to the title and the announcement
-            above (#309). */}
-        <main className="shell-main" id="main-content" tabIndex={-1} ref={mainRef}>
-          <PageNameProvider publish={publishPageName}>
-            <AnnouncerProvider value={announce}>{children}</AnnouncerProvider>
-          </PageNameProvider>
-        </main>
+        {/* The paper column (#198): the page, then the footer. A plain wrapper
+            with no role, so the sidebar keeps its full height beside it. */}
+        <div className="shell-body">
+          {/* tabIndex={-1} is what makes the skip link work: Safari and Firefox
+              scroll to a fragment target but leave focus behind unless the target
+              can hold it, so without this the link moves the viewport and nothing
+              else (WCAG 2.4.1). -1 keeps it out of the tab order. */}
+          {/* The provider adds no element of its own — it is how the screen inside
+              hands its own name back out to the title and the announcement
+              above (#309). */}
+          <main className="shell-main" id="main-content" tabIndex={-1} ref={mainRef}>
+            <PageNameProvider publish={publishPageName}>
+              <AnnouncerProvider value={announce}>{children}</AnnouncerProvider>
+            </PageNameProvider>
+          </main>
+          {/* The one contentinfo (#198): a sibling of <main>, never inside it or a
+              <nav>, or a <footer> stops being a landmark. Rendered on bare screens
+              too: its links leave the app, so #371's reason for dropping the nav
+              does not apply. */}
+          <footer className="shell-footer">
+            <span>{t("footer_copyright")}</span>
+            <a href={LICENSE_URL} rel="license" className="touch-target">
+              {t("footer_license")}
+            </a>
+            <a href={DOCS_URL} className="touch-target">
+              {t("footer_docs")}
+            </a>
+            {/* The version is build-time injected (see vite.config.ts), so it is
+                interpolated rather than translated; only the label is a key. */}
+            <span>{t("footer_version", { version: __APP_VERSION__ })}</span>
+          </footer>
+        </div>
 
         {!bare && (
           <nav className="shell-bottom-nav" aria-label={t("aria_bottom_nav")}>

@@ -247,7 +247,12 @@ describe("nav cascade", () => {
  * get the gap twice.
  */
 describe("app footer cascade (#198)", () => {
-  const mobile = parseRules(extractBlock(css, "@media (max-width: 767px)"));
+  // `parseRules` flattens every @media block into one list, so the phone layout
+  // and the base layout are read apart here: the block's own rules, and the
+  // sheet with that block emptied. `extractBlock` keeps the outer braces.
+  const mobileBlock = extractBlock(css, "@media (max-width: 767px)");
+  const mobile = parseRules(mobileBlock.slice(1, -1));
+  const base = parseRules(css.replace(mobileBlock, "{}"));
 
   it("paints its links in the footer's own muted ink, not a button or nav skin", () => {
     const shell = renderShell();
@@ -268,8 +273,8 @@ describe("app footer cascade (#198)", () => {
 
   it("keeps the clearance in one place: on the footer, never on <main>", () => {
     const shell = renderShell();
-    expect(resolve_(shell.footer, "padding")).toContain("var(--overlay-clearance, 0px)");
-    for (const rules of [RULES, mobile]) {
+    expect(resolve_(shell.footer, "padding", base)).toContain("var(--overlay-clearance, 0px)");
+    for (const rules of [base, mobile]) {
       for (const property of ["padding", "padding-bottom"]) {
         expect(resolve_(shell.main, property, rules) ?? "", `.shell-main ${property}`).not.toMatch(
           /--overlay-clearance|--bottom-nav-height/,
