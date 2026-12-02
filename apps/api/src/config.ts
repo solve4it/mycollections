@@ -165,6 +165,14 @@ export function startupWarnings(config: ServerConfig): string[] {
     );
   }
 
+  // The 32-character floor is enforced only for a non-loopback bind, so a production
+  // start on loopback would otherwise take any token without a word (#247).
+  if (!config.isDev && config.token !== undefined && config.token.length < MIN_NETWORK_TOKEN_LENGTH) {
+    warnings.push(
+      `API_TOKEN is shorter than ${MIN_NETWORK_TOKEN_LENGTH} characters; use a random token (openssl rand -base64 32)`,
+    );
+  }
+
   return warnings;
 }
 

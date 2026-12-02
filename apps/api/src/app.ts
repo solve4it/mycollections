@@ -5,7 +5,7 @@ import fastifySensible from "@fastify/sensible";
 import { createErrorReporter, type ErrorReporter, toReportableError } from "@mycollections/core";
 import type { DatabaseHandle } from "@mycollections/db";
 import Fastify from "fastify";
-import type { FailureThrottle } from "./auth-failures.js";
+import { FailureThrottle } from "./auth-failures.js";
 import { DEFAULT_DEV_ORIGINS, isLoopbackHost, normalizeDevOrigins } from "./config.js";
 import { pathOf } from "./logger.js";
 import { createJobLimiter } from "./media/job-limiter.js";
@@ -184,12 +184,18 @@ export async function buildApp(options: AppOptions) {
     });
   }
 
+  // One failure counter for the whole app, shared by the bearer guard and pairing
+  // (#247). Closing the app releases every reply it is holding, so shutdown is not
+  // slowed by a 5 s hold.
+  const authFailures = options.authFailures ?? new FailureThrottle();
+  app.addHook("onClose", async () => authFailures.close());
+
   // Public surface: registered on the root instance, outside the authenticated scope
   // below. Swagger (registered above, dev only) is public for the same reason.
   app.get("/api/health", async () => ({ status: "ok" }));
   // Public by necessity: a browser that is pairing has no token yet. The one-time code
   // is the credential (#241).
-  if (options.pairing) await registerPairRoute(app, token, options.pairing);
+  if (options.pairing) await registerPairRoute(app, token, options.pairing, authFailures);
 
   // Everything else lives inside an encapsulated scope that registers the bearer
   // guard, so a route is protected by where it is registered rather than by its path
@@ -211,6 +217,20 @@ export async function buildApp(options: AppOptions) {
       // Keep the response body identical for a missing and an invalid header, so it
       // says nothing about why the request failed.
       errorResponse: () => ({ error: "Unauthorized" }),
+      // The plugin logs every 401 at error level by default. A wrong token is the
+      // client's mistake, not the server's, and a stale tab can send hundreds of them;
+      // the throttle below says it once a minute at warn instead (#247).
+      verifyErrorLogLevel: "debug",
+    });
+
+    // Every 401 this scope sends, whatever the reason (missing header, wrong scheme,
+    // wrong length, wrong token), is counted and, past the free failures, held before
+    // it goes out (#247). A hook on this scope sees only this scope's routes, so
+    // health, pairing, Swagger and the root 404 never reach it — no path is matched
+    // (#245). Fastify runs onSend for the reply bearer-auth sends from onRequest.
+    authenticated.addHook("onSend", async (request, reply, payload) => {
+      if (reply.statusCode === 401) await authFailures.failed(request);
+      return payload;
     });
 
     await registerCollectionRoutes(authenticated, db);
