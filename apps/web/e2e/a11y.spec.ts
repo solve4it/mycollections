@@ -5,6 +5,7 @@ import {
   expect,
   expectNoAccessibilityViolations,
   focusedControl,
+  NOTHING_FOCUSED,
   TINY_PNG,
   test,
 } from "./fixtures.js";
@@ -1633,11 +1634,13 @@ test.describe("the app footer", () => {
   test("the footer clears the bottom bar (#198)", async ({ page, api }) => {
     await api.reset();
     const collection = await api.createCollection({ name: "Vinyl records", fields: FIELDS });
-    for (let n = 1; n <= 14; n++) await api.createItem(collection.id, { title: `Record ${n}` }, "owned");
+    // Nine: long enough to scroll on a phone, and long enough that Tab, left to
+    // itself, parks rows behind the bar.
+    for (let n = 1; n <= 9; n++) await api.createItem(collection.id, { title: `Record ${n}` }, "owned");
 
     await page.goto(`/collections/${collection.id}`);
     await expect(page.getByRole("heading", { level: 1, name: "Vinyl records" })).toBeVisible();
-    await expect(page.getByText("Record 14")).toBeVisible();
+    await expect(page.getByRole("listitem")).toHaveCount(9);
 
     const footer = page.getByRole("contentinfo");
     const links = footer.getByRole("link");
@@ -1679,21 +1682,31 @@ test.describe("the app footer", () => {
 
     // Tab scrolls a control only just into view, at the viewport's foot, which
     // on a phone is behind the fixed bar. scroll-padding-bottom on <html> stops
-    // it short (2.4.11).
+    // it short (2.4.11). Every stop is checked, the footer's two included;
+    // without the rule, a row's link and buttons land behind the bar here.
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.locator("body").focus();
-    let stop = "";
-    for (let presses = 0; presses < 80 && stop !== 'link "Documentation"'; presses++) {
+    const behindTheBar: string[] = [];
+    const reached: string[] = [];
+    for (let presses = 0; presses < 80; presses++) {
       await page.keyboard.press("Tab");
-      stop = await focusedControl(page);
+      const stop = await focusedControl(page);
+      if (stop === NOTHING_FOCUSED) break;
+      reached.push(stop);
+      const covered = await page.evaluate((barTop) => {
+        const focused = document.activeElement;
+        if (!focused || focused.closest(".shell-bottom-nav")) return false;
+        const box = focused.getBoundingClientRect();
+        // A container taller than the room above the bar (the tab panel) cannot
+        // fit, and shows its top; 2.4.11 asks only that it is not wholly hidden.
+        if (box.height > barTop) return false;
+        // 4px for the focus ring: 2px wide, 2px off the control.
+        return box.bottom + 4 > barTop;
+      }, navBox.y);
+      if (covered) behindTheBar.push(stop);
     }
-    expect(stop).toBe('link "Documentation"');
-    const focused = await footer.getByRole("link", { name: "Documentation" }).boundingBox();
-    if (!focused) throw new Error("the focused link must render");
-    // 4px for the focus ring: 2px wide, 2px off the control.
-    expect(focused.y + focused.height + 4, "the focused link and its ring must clear the bar").toBeLessThanOrEqual(
-      navBox.y,
-    );
+    expect(reached, "the walk must reach the footer").toEqual(expect.arrayContaining(['link "Documentation"']));
+    expect(behindTheBar, "stops whose focus ring the bottom bar paints over").toEqual([]);
   });
 
   test("a short page puts the footer at the window's foot", async ({ page, api }) => {

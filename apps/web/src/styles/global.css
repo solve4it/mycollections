@@ -2039,9 +2039,11 @@ p[role="alert"] {
   }
 
   /* Tab scrolls the next control just into view at the viewport's foot, which
-     on a phone is behind the fixed bar; stop short of it (#198, WCAG 2.4.11). */
+     on a phone is behind the fixed bar; stop short of it (#198, WCAG 2.4.11).
+     The 8px is the focus ring and a gap, the same OVERLAY_GAP_PX the measured
+     clearance already includes (lib/overlay-clearance.ts). */
   html {
-    scroll-padding-bottom: var(--overlay-clearance, var(--bottom-nav-height));
+    scroll-padding-bottom: var(--overlay-clearance, calc(var(--bottom-nav-height) + 8px));
   }
 
   html:has(.shell-bare) {
