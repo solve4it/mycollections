@@ -27,7 +27,7 @@ import { CollectionDetailSkeleton, ItemListSkeleton } from "../../components/Ske
 import { StatusTabs } from "../../components/StatusTabs.js";
 import { UndoToast } from "../../components/UndoToast.js";
 import { useAnnounce } from "../../lib/announcer.js";
-import { exportCollection, type ItemWithMedia } from "../../lib/api-client.js";
+import { ApiError, exportCollection, type ItemWithMedia } from "../../lib/api-client.js";
 import { scopedId } from "../../lib/dom-id.js";
 import { downloadBlob, exportFileName } from "../../lib/download.js";
 import { type FocusDestination, useFocusHandoff } from "../../lib/focus-handoff.js";
@@ -72,6 +72,14 @@ export const collectionDetailRoute = createRoute({
   validateSearch: validateItemSearch,
   component: CollectionDetailPage,
 });
+
+/**
+ * The server answered, and refused the values (#465): a 400 means a value does
+ * not fit its field. Some get past the browser's own checks — an empty required
+ * multiselect, an address like "me@localhost" — and the usual message, which
+ * sends the user to check that the server is running, would be wrong for them.
+ */
+const refusedValues = (error: unknown) => error instanceof ApiError && error.status === 400;
 
 /**
  * How long "Added …" stays under the add-item form (#368).
@@ -909,7 +917,9 @@ function CollectionDetailPage() {
         <div className="add-item-live" aria-live="polite">
           {added && <p>{t(added.hidden ? "added_status_hidden" : "added_status", { name: added.name })}</p>}
         </div>
-        {createItem.isError && <p role="alert">{t("create_error")}</p>}
+        {createItem.isError && (
+          <p role="alert">{t(refusedValues(createItem.error) ? "create_invalid" : "create_error")}</p>
+        )}
       </section>
     </div>
   );
@@ -1162,7 +1172,9 @@ function ItemRow({
             }}
           />
         </div>
-        {updateItem.isError && <p role="alert">{t("update_error")}</p>}
+        {updateItem.isError && (
+          <p role="alert">{t(refusedValues(updateItem.error) ? "update_invalid" : "update_error")}</p>
+        )}
       </li>
     );
   }
