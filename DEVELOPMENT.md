@@ -171,6 +171,8 @@ Swagger UI: http://127.0.0.1:3001/api/docs
 
 On first load the web app shows a setup screen. Paste the token to connect (`cat apps/api/data/api-token`). Startup also prints a one-time pairing link (`Pair a browser (link valid 15 minutes): http://localhost:5173/setup#pair=…`) that connects the setup screen without pasting; the field also accepts the pasted link. On the first start (when the token file is created) the API opens that link in your browser once the web app answers. Set `BROWSER=none` to stop it; see [Pairing a browser](apps/api/README.md#pairing-a-browser-241). It's stored in `localStorage` (key `api_token`), and also kept in memory for the session so that a browser which refuses storage still works; there the setup screen warns up front that the token cannot be remembered.
 
+Repeated wrong tokens are delayed, by up to 5 s each after the first ten, and logged once a minute at warn (#247). If a dev tab bounces slowly to `/setup` after a token change, that is why; see [Network exposure](apps/api/README.md#network-exposure).
+
 The server refuses to start if the token file is a symlink, belongs to another user, is readable by group or others, or is malformed. With `DB_PATH` in a shared directory such as `/tmp`, another user could otherwise plant a token they know. The error names the fix. To rotate the token, delete the file and restart. An in-memory database (`DB_PATH=:memory:`) has nowhere to keep a file, so it gets a token for that run only, which is printed.
 
 To choose the token yourself, set `API_TOKEN`. The file is then neither read nor created:
