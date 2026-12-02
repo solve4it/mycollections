@@ -5,8 +5,8 @@ import {
   type DeletedItem,
   type FieldDefinition,
   filterSuitsField,
+  foldTag,
   type ImportIssue,
-  ITEM_FILTER_MAX_VALUE_LENGTH,
   type Item,
   type ItemCounts,
   type ItemFilter,
@@ -105,21 +105,6 @@ const NAME_SORT_MAX_FIELDS = 100;
 export interface TagValue {
   value: string;
   count: number;
-}
-
-/** Any control character, as a GLOB pattern (NUL cannot occur in one, nor in a bound value). */
-const CONTROL_CHARACTER_GLOB = "*[\u0001-\u001f\u007f]*";
-
-/**
- * A tag as SQLite compares it in filters and suggestions — spaces trimmed (only
- * U+0020, as `trim()` does) and ASCII letters folded (as `COLLATE NOCASE`
- * does). Tag management rewrites in JavaScript, and must match exactly the tags
- * the SQL matched: JavaScript's own `trim` and `toLowerCase` reach further, and
- * would rewrite "CAFÉ" when asked for "café" — a tag the suggestions list
- * separately (#41).
- */
-export function foldTag(value: string): string {
-  return value.replace(/^ +| +$/g, "").replace(/[A-Z]/g, (letter) => letter.toLowerCase());
 }
 
 /**
@@ -235,20 +220,27 @@ function filterCondition(filter: ItemFilter, fields: FieldDefinition[]): SQL {
     }
     case "in":
     case "all": {
-      const needles = JSON.stringify(filter.value);
       if (field.type === "select" && filter.op === "in") {
-        // Trimmed: filter values are trimmed, and a value another client
-        // stored with stray spaces is still that value.
-        return sql`(${type} = 'text' AND trim(${value}) IN (SELECT "needle"."value" FROM json_each(${needles}) AS "needle"))`;
+        // Trimmed as the filter value was (all Unicode whitespace, #403): a
+        // value another client stored with stray spaces is still that value.
+        const needles = JSON.stringify(filter.value);
+        return sql`(${type} = 'text' AND tag_trim(${value}) IN (SELECT "needle"."value" FROM json_each(${needles}) AS "needle"))`;
       }
-      // Tags are typed freely, so "Signed" and "signed" are one tag; multiselect
-      // values are the schema's options, matched as stored.
-      const collate = field.type === "tags" ? sql` COLLATE NOCASE` : sql``;
-      const present = sql`EXISTS (SELECT 1 FROM json_each(${column}, ${path}) AS "held" WHERE "held"."type" = 'text' AND trim("held"."value") = "needle"."value"${collate})`;
+      // Tags are typed freely, so "Signed", "signed" and "SIGNED" plus an NBSP
+      // are one tag (core's foldTag, #403); multiselect values are the
+      // schema's options, matched trimmed but with their case. The needles
+      // are folded here, once, and each held value once per item — never once
+      // per needle, which made a 20-tag filter over 50,000 items four times
+      // slower than SQLite's own trim.
+      const tags = field.type === "tags";
+      const needles = JSON.stringify([...new Set(tags ? filter.value.map(foldTag) : filter.value)]);
+      const key = tags ? sql`tag_fold("held"."value")` : sql`tag_trim("held"."value")`;
+      const wanted = sql`(SELECT "needle"."value" FROM json_each(${needles}) AS "needle")`;
       if (filter.op === "in") {
-        return sql`(${type} = 'array' AND EXISTS (SELECT 1 FROM json_each(${needles}) AS "needle" WHERE ${present}))`;
+        return sql`(${type} = 'array' AND EXISTS (SELECT 1 FROM json_each(${column}, ${path}) AS "held" WHERE "held"."type" = 'text' AND ${key} IN ${wanted}))`;
       }
-      return sql`(${type} = 'array' AND NOT EXISTS (SELECT 1 FROM json_each(${needles}) AS "needle" WHERE NOT ${present}))`;
+      const held = sql`(SELECT ${key} FROM json_each(${column}, ${path}) AS "held" WHERE "held"."type" = 'text')`;
+      return sql`(${type} = 'array' AND NOT EXISTS (SELECT 1 FROM json_each(${needles}) AS "needle" WHERE "needle"."value" NOT IN ${held}))`;
     }
     case "gte":
     case "lte": {
@@ -597,11 +589,11 @@ export class ItemsRepository {
   /**
    * The tags in use in one tags field, for suggesting them (#41): live items of
    * this collection only, counted, most used first, at most `TAG_VALUES_LIMIT`.
-   * Tags compare without case, as the tag filter does, so "Signed" and "signed"
-   * are one entry, shown in the spelling that sorts first. Only tags a filter
-   * can ask for are suggested — trimmed, 1 to 200 characters, no control
-   * characters, the rules core's filter schema applies — so every suggestion
-   * finds its items.
+   * Tags compare as the tag filter does (core's foldTag), so "Signed",
+   * "signed" and "CAFÉ"/"café" are one entry each, shown trimmed in the
+   * spelling that sorts first. Only tags a filter can ask for are suggested —
+   * the filter value schema itself decides, through `tag_filterable` — so
+   * every suggestion finds its items.
    */
   async tagValues(
     collectionId: string,
@@ -611,19 +603,18 @@ export class ItemsRepository {
     const path = this.#tagsPath(collectionId, fieldId);
     const column = schema.items.fields;
     // A part of the name, for reaching tags beyond the most used fifty.
-    const q = options.q?.trim();
-    const matching = q ? sql`AND instr(lower(trim("held"."value")), lower(${q})) > 0` : sql``;
+    const q = options.q === undefined ? "" : foldTag(options.q);
+    const matching = q ? sql`AND instr(tag_fold("held"."value"), ${q}) > 0` : sql``;
     const rows = this.#db.all<{ value: string; count: number }>(sql`
-      SELECT MIN(trim("held"."value")) AS "value", count(DISTINCT ${schema.items.id}) AS "count"
+      SELECT MIN(tag_trim("held"."value")) AS "value", count(DISTINCT ${schema.items.id}) AS "count"
       FROM ${schema.items}, json_each(${column}, ${path}) AS "held"
       WHERE ${schema.items.collectionId} = ${collectionId}
         AND ${schema.items.deletedAt} IS NULL
         AND json_type(${column}, ${path}) = 'array'
         AND "held"."type" = 'text'
-        AND length(trim("held"."value")) BETWEEN 1 AND ${ITEM_FILTER_MAX_VALUE_LENGTH}
-        AND "held"."value" NOT GLOB ${CONTROL_CHARACTER_GLOB}
+        AND tag_filterable("held"."value")
         ${matching}
-      GROUP BY trim("held"."value") COLLATE NOCASE
+      GROUP BY tag_fold("held"."value")
       ORDER BY "count" DESC, "value" COLLATE NOCASE ASC
       LIMIT ${TAG_VALUES_LIMIT + 1}
     `);
@@ -633,7 +624,8 @@ export class ItemsRepository {
   /**
    * Renames a tag on every item of the collection that carries it — trashed
    * ones too, so a restore brings back tags consistent with the rest (#41).
-   * Matching is the filter's: spaces trimmed, ASCII case ignored. Where an item
+   * Matching is the filter's: core's foldTag, so stray Unicode spaces and case
+   * (non-ASCII letters too) are ignored. Where an item
    * already holds the new name, the two merge into one, at the position of the
    * first match. Items left unchanged are not written (no reindex, no new
    * `updatedAt`). Returns how many items changed.
@@ -699,7 +691,7 @@ export class ItemsRepository {
     rewrite: (tags: unknown[]) => unknown[],
   ): TagChange {
     const column = schema.items.fields;
-    const held = sql`(json_type(${column}, ${path}) = 'array' AND EXISTS (SELECT 1 FROM json_each(${column}, ${path}) AS "held" WHERE "held"."type" = 'text' AND trim("held"."value") = ${needle} COLLATE NOCASE))`;
+    const held = sql`(json_type(${column}, ${path}) = 'array' AND EXISTS (SELECT 1 FROM json_each(${column}, ${path}) AS "held" WHERE "held"."type" = 'text' AND tag_fold("held"."value") = ${foldTag(needle)}))`;
     return this.#db.transaction((tx) => {
       const rows = tx
         .select({ id: schema.items.id, fields: schema.items.fields, deletedAt: schema.items.deletedAt })

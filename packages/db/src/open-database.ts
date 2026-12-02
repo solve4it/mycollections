@@ -9,6 +9,7 @@ import { ItemsRepository } from "./repositories/items.js";
 import { MediaRepository } from "./repositories/media.js";
 import { UserProfileRepository } from "./repositories/user-profile.js";
 import * as schema from "./schema.js";
+import { registerSqlFunctions } from "./sql-functions.js";
 
 /** Migrations that ship with this package. */
 const DEFAULT_MIGRATIONS_FOLDER = fileURLToPath(new URL("../drizzle", import.meta.url));
@@ -94,6 +95,7 @@ export async function openDatabase(options: OpenDatabaseOptions): Promise<Databa
   }
 
   const sqlite = new Database(path);
+  registerSqlFunctions(sqlite);
   if (isFile) {
     sqlite.pragma("journal_mode = WAL");
   }

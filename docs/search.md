@@ -60,7 +60,7 @@ A collection can have up to ten filters at once. If a field is removed or change
 
 ## Tags
 
-A tags field holds any number of short labels you make up as you go, typed into the item form separated by commas. Tags are searched, can be filtered by (above), and can be tidied up for the whole collection at once.
+A tags field holds any number of short labels you make up as you go, typed into the item form separated by commas. Tags are searched, can be filtered by (above), and can be tidied up for the whole collection at once. Capital letters and spaces around a tag don't matter, accented letters included: "CAFÉ", "café" and " café " are one tag, listed once and found by the same filter.
 
 To tidy them, open the collection and choose **Edit collection**. Under **Tags in use** each tags field lists its tags, most used first, with how many items carry each. The 50 most used are listed; use **Find a tag** to reach the rest.
 

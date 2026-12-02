@@ -22,6 +22,8 @@ describe("@mycollections/core public surface", () => {
       "MediaSchema",
       "MEDIA_SOURCES",
       "MediaSourceSchema",
+      "foldTag",
+      "trimTag",
     ]) {
       expect(keys.has(name)).toBe(true);
     }

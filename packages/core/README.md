@@ -56,6 +56,8 @@ Only owned items count toward the target ("collected"); wanted and ordered ones 
 
 Items that compare equal keep insertion order in the sort's own direction, so a descending key reverses ties too. Empty values sort last in both directions, which makes a descending `name` or field sort the exact reverse of its ascending one only when no value is empty; `status`, `createdAt` and `updatedAt` are never empty. So `-status` lists wanted items newest first, not merely wanted before owned.
 
+`tag-fold.ts` says how tags compare (#403). `trimTag()` is `String.prototype.trim`, the trim Zod applies to a filter value. `foldTag()` trims, lowercases regardless of locale, and NFC-normalizes, so "CAFÉ", "café" and a decomposed "café" are one tag, while "ﬁ" and "fi", or "ß" and "SS", stay apart. The database runs these same functions from SQL, and the web's tag manager uses `foldTag`, so every layer agrees on which tags are the same.
+
 ### Importing items from a table (#44)
 
 `item-import.ts` holds the one set of rules the CSV import uses in two places: the browser turns each cell into a typed value for its preview with `coerceCell()`, and the API re-checks the typed rows it receives with `checkImportedFields()`. The server never re-reads strings, so the preview and the import cannot disagree. `checkItemFields()` is the same check for a single create or edit (#465); given the item's stored fields, it keeps any value an edit sends back unchanged, so an item saved under older fields stays editable.

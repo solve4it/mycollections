@@ -97,3 +97,4 @@ export {
   type ItemStatus,
   ItemStatusSchema,
 } from "./status.js";
+export { foldTag, trimTag } from "./tag-fold.js";

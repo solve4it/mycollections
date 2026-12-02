@@ -58,13 +58,15 @@ describe("ItemsRepository.renameTag (#41)", () => {
     expect((await handle.items.getById(right.id))?.updatedAt).toBe(before);
   });
 
-  it("matches as SQLite does, not as JavaScript would: no Unicode case folding, no non-space trimming", async () => {
+  it("matches as filters do, with Unicode case folding and Unicode trimming (#403)", async () => {
+    const near = await add(["cafés"]);
     const accented = await add(["CAFÉ"]);
-    const nbsp = await add(["café "]);
+    const nbsp = await add(["café\u00a0"]);
     const exact = await add(["café"]);
-    expect(await handle.items.renameTag(records.id, "tags", "café", "coffee")).toMatchObject({ updated: 1 });
-    expect(await tagsOf(accented)).toEqual(["CAFÉ"]);
-    expect(await tagsOf(nbsp)).toEqual(["café "]);
+    expect(await handle.items.renameTag(records.id, "tags", "café", "coffee")).toMatchObject({ updated: 3 });
+    expect(await tagsOf(accented)).toEqual(["coffee"]);
+    expect(await tagsOf(nbsp)).toEqual(["coffee"]);
+    expect(await tagsOf(near)).toEqual(["cafés"]);
     expect(await tagsOf(exact)).toEqual(["coffee"]);
   });
 

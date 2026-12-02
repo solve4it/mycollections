@@ -43,11 +43,25 @@ export const ITEM_FILTER_MAX_RAW_LENGTH = 2048;
 const NO_CONTROL_CHARACTERS = /^[^\u0000-\u001f\u007f]*$/;
 
 const fieldId = z.string().min(1).max(300).regex(NO_CONTROL_CHARACTERS);
-const listValue = z.string().trim().min(1).max(ITEM_FILTER_MAX_VALUE_LENGTH).regex(NO_CONTROL_CHARACTERS);
+/**
+ * Half of a surrogate pair standing alone, or U+FFFD. SQLite's JSON functions
+ * turn a lone surrogate into replacement characters while JavaScript keeps it,
+ * so such a tag could be suggested and filtered but never renamed (#403).
+ */
+const BROKEN_TEXT = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]|\ufffd/;
+
+const listValue = z
+  .string()
+  .trim()
+  .min(1)
+  .max(ITEM_FILTER_MAX_VALUE_LENGTH)
+  .regex(NO_CONTROL_CHARACTERS)
+  .refine((value) => !BROKEN_TEXT.test(value));
 
 /**
  * One tag or choice value as filters, suggestions and tag management accept it:
- * trimmed, 1–200 characters, no control characters.
+ * trimmed, 1–200 characters, no control characters, no lone surrogate or
+ * replacement character.
  */
 export const ItemFilterValueSchema = listValue;
 const valueList = z

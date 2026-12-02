@@ -198,3 +198,31 @@ describe("AppliedFilters (#41)", () => {
     expect(container).toBeEmptyDOMElement();
   });
 });
+
+describe("FilterPanel tag spellings (#403)", () => {
+  it("shows one checkbox for a tag chosen under another spelling, ticked, as the server matches it (#403)", async () => {
+    vi.mocked(getTagValues).mockResolvedValue({ values: [{ value: "CAFÉ", count: 2 }], truncated: false });
+    const onApply = vi.fn();
+    render(
+      wrap(
+        <FilterPanel
+          collectionId="c1"
+          fields={FIELDS}
+          filters={[{ field: "tags", op: "in", value: ["Café"] }]}
+          onApply={onApply}
+        />,
+      ),
+    );
+    fireEvent.click(toggle());
+    const group = screen.getByRole("group", { name: "Tags" });
+    const box = await within(group).findByRole("checkbox", { name: "CAFÉ" });
+    expect(
+      within(group)
+        .getAllByRole("checkbox")
+        .map((b) => b.closest("label")?.textContent),
+    ).toEqual(["CAFÉ"]);
+    expect(box).toBeChecked();
+    fireEvent.click(box);
+    expect(box).not.toBeChecked();
+  });
+});

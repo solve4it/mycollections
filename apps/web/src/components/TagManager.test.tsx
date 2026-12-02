@@ -201,6 +201,39 @@ describe("TagManager (#41)", () => {
     await waitFor(() => expect(announce).toHaveBeenCalledWith("Made “signed” the one spelling on 2 items"));
   });
 
+  it("finds the tag a rename merged into the way the server does, accented capitals included (#403)", async () => {
+    tags = [
+      { value: "CAFÉ", count: 2 },
+      { value: "mono", count: 1 },
+    ];
+    vi.mocked(renameTag).mockImplementation(async () => {
+      tags = [
+        { value: "CAFÉ", count: 3 },
+        { value: "mono", count: 1 },
+      ];
+      return { updated: 1, trashed: 0, merged: true };
+    });
+    renderManager();
+    fireEvent.click(await screen.findByRole("button", { name: "Rename “mono”" }));
+    const input = screen.getByRole("textbox", { name: "New name for “mono”" });
+    fireEvent.change(input, { target: { value: "café" } });
+    fireEvent.submit(input);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Rename “CAFÉ”" })).toHaveFocus());
+    expect(announce).toHaveBeenCalledWith("Merged “mono” into “café” on 1 item");
+  });
+
+  it("calls a rename that only changes accented case or stray Unicode spaces a tidy (#403)", async () => {
+    tags = [{ value: "CAFÉ", count: 2 }];
+    vi.mocked(renameTag).mockResolvedValue({ updated: 2, trashed: 0, merged: false });
+    renderManager();
+    fireEvent.click(await screen.findByRole("button", { name: "Rename “CAFÉ”" }));
+    const input = screen.getByRole("textbox", { name: "New name for “CAFÉ”" });
+    fireEvent.change(input, { target: { value: "cafe\u0301\u00a0" } });
+    fireEvent.submit(input);
+    // The form trims the name before sending it, with the trim the server's filter schema uses.
+    await waitFor(() => expect(announce).toHaveBeenCalledWith("Made “cafe\u0301” the one spelling on 2 items"));
+  });
+
   it("counts trashed items apart from the live ones the prompt asked about", async () => {
     vi.mocked(removeTag).mockImplementation(async () => {
       tags = tags.filter((t) => t.value !== "promo");

@@ -1,4 +1,4 @@
-import type { FieldDefinition } from "@mycollections/core";
+import { type FieldDefinition, foldTag } from "@mycollections/core";
 import { useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -7,15 +7,6 @@ import type { TagValues } from "../lib/api-client.js";
 import { type FocusDestination, useFocusHandoff } from "../lib/focus-handoff.js";
 import { tagValuesQueryKey, useRemoveTag, useRenameTag, useTagValues } from "../lib/queries.js";
 import { ConfirmButton } from "./ConfirmButton.js";
-
-/**
- * A tag as the server compares it — spaces trimmed, ASCII letters folded — so
- * the screen finds the row a rename landed on the way the rename matched it.
- * The same rule as `foldTag` in packages/db.
- */
-function foldTag(value: string): string {
-  return value.replace(/^ +| +$/g, "").replace(/[A-Z]/g, (letter) => letter.toLowerCase());
-}
 
 interface TagManagerProps {
   collectionId: string;

@@ -1,5 +1,6 @@
 import {
   type FieldDefinition,
+  foldTag,
   formatItemFilters,
   type ItemFilter,
   isFilterableFieldType,
@@ -143,16 +144,21 @@ function Facet({ collectionId, field, facet, panelOpen, onChange }: FacetProps) 
   // Every tag this facet has shown stays offered while it is mounted: a refetch
   // that no longer lists one (its last use just removed) must not pull a
   // checkbox out from under focus.
+  // Tags are one tag whatever their spelling, as the server matches them
+  // (core's foldTag, #403): "Café" chosen in a link ticks the listed "CAFÉ"
+  // rather than adding a second checkbox. Choices keep their case.
+  const same =
+    field.type === "tags" ? (a: string, b: string) => foldTag(a) === foldTag(b) : (a: string, b: string) => a === b;
   const shownTags = useRef<string[]>([]);
   for (const entry of tags.data?.values ?? []) {
-    if (!shownTags.current.includes(entry.value)) shownTags.current.push(entry.value);
+    if (!shownTags.current.some((shown) => same(shown, entry.value))) shownTags.current.push(entry.value);
   }
   if (!facet) return null;
 
   if (facet.kind === "choice") {
     const offered = field.type === "select" || field.type === "multiselect" ? field.options : shownTags.current;
     // A value chosen earlier stays offered even if it fell out of the top tags.
-    const options = [...offered, ...facet.values.filter((value) => !offered.includes(value))];
+    const options = [...offered, ...facet.values.filter((value) => !offered.some((option) => same(option, value)))];
     const canMatchAll = field.type !== "select";
     return (
       <fieldset className="form-row filter-facet">
@@ -168,13 +174,13 @@ function Facet({ collectionId, field, facet, panelOpen, onChange }: FacetProps) 
           <label key={option} className="checkbox-row">
             <input
               type="checkbox"
-              checked={facet.values.includes(option)}
+              checked={facet.values.some((value) => same(value, option))}
               onChange={(event) =>
                 onChange({
                   ...facet,
                   values: event.target.checked
                     ? [...facet.values, option]
-                    : facet.values.filter((value) => value !== option),
+                    : facet.values.filter((value) => !same(value, option)),
                 })
               }
             />
