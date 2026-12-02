@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CONTENT_LINK_ACTIVE_OPTIONS, useLinksToCurrentPage } from "../lib/links.js";
 import { usePageTitle } from "../lib/page-title.js";
@@ -135,7 +135,10 @@ const RECOVERY_TO = "/collections" as const;
 export function RouteError() {
   const { t } = useTranslation("common");
   usePageTitle({ status: "unnamed" });
-  const atDestination = useLinksToCurrentPage(RECOVERY_TO);
+  // Frozen at mount: the router moves its location store before the next
+  // match commits, so a live read would unmount the focused link mid-way
+  // through the very navigation it started.
+  const [atDestination] = useState(useLinksToCurrentPage(RECOVERY_TO));
 
   return (
     <FailureSurface title={t("error_title")} description={t("error_message")} claimFocus>

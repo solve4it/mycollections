@@ -949,7 +949,8 @@ That default is right for the nav and wrong for everything else, which is the wh
 asserts the exact list — including the _value_, since a sweep that only listed the links would pass
 against the bug #355 fixed — so a new screen with a back link fails there rather than shipping the
 bug again; the two 404 URLs are pinned in `not-found.test.tsx` and the crash screen's way out in
-`router.test.tsx` (present and not current below `/collections`, absent at `/collections` itself). Note what the axe sweep does **not** do here: `aria-current="page"` is valid
+`router.test.tsx` (present and not current below `/collections`, absent at `/collections`
+itself). Note what the axe sweep does **not** do here: `aria-current="page"` is valid
 markup on any link, so no automated rule can tell that it is pointing at the wrong page. This one
 is only ever caught by asserting the list.
 
