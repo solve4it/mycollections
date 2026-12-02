@@ -29,6 +29,10 @@ export function ImportBackup() {
   const ids = useId();
   const progressId = `${ids}-progress`;
   const attachHintId = `${ids}-attach-hint`;
+  const fileNameId = `${ids}-file-name`;
+  const fileInput = useRef<HTMLInputElement>(null);
+  // The input is reset as soon as a file is read, so the name it would have shown is ours to keep.
+  const [fileName, setFileName] = useState<string | null>(null);
 
   const importData = useImportData();
   const [attach, setAttach] = useState(false);
@@ -78,17 +82,25 @@ export function ImportBackup() {
     announce(t("import_milestone", { percent: reached }));
   }, [job, announce, t]);
 
+  function openPicker() {
+    // Refused here, before the picker opens (#368, #337): the button is
+    // `aria-disabled`, not `disabled`, so it keeps focus and its name. The
+    // click must stay synchronous: the picker needs the press's user activation.
+    if (busy) return;
+    fileInput.current?.click();
+  }
+
   async function handleFile(event: ChangeEvent<HTMLInputElement>) {
-    // What `disabled` used to do (#368). A file input cannot refuse the picker
-    // through ARIA, so the refusal is here: `aria-disabled` tells a screen
-    // reader the control is busy and keeps it in the tab order, and a file
-    // chosen while an import is uploading or running is ignored rather than
-    // queued — the upload's answer is not the end of an archive import (#452).
+    // A backstop for the button's refusal: a picker opened just before a running
+    // job was adopted on mount can still deliver a file. One chosen while an
+    // import is uploading or running is ignored rather than queued — the
+    // upload's answer is not the end of an archive import (#452).
     if (busy) return;
     const file = event.target.files?.[0];
     // Reset the input so re-selecting the same file fires onChange again.
     event.target.value = "";
     if (!file) return;
+    setFileName(file.name);
 
     setInvalidFile(false);
     adopted.current = true;
@@ -155,19 +167,36 @@ export function ImportBackup() {
           {t("import_attach_hint")}
         </p>
       </div>
-      {/* The icon sits beside the file input rather than inside a styled
-          label: restyling the picker itself belongs to the forms pass (#224). */}
+      {/* A hidden input behind an ordinary button, as ImageUploader does (#337):
+          a file input's own button cannot be labelled or styled to match Export,
+          and a button can refuse the picker while busy where a file input cannot.
+          The input is out of the tab order and the accessibility tree; the button
+          is the control. The chosen name is ours to show, since the input is reset
+          at once; it is a description, not a live region — .import-live speaks for
+          the import (#326). */}
       <div className="import-row">
-        <Icon name="import" />
         <input
-          id="import-file"
+          ref={fileInput}
           type="file"
           accept=".zip,application/zip,.json,application/json"
-          className="touch-target"
-          aria-label={t("import_button")}
-          aria-disabled={busy || undefined}
+          hidden
           onChange={handleFile}
         />
+        <button
+          type="button"
+          className="touch-target button-quiet"
+          aria-disabled={busy || undefined}
+          aria-describedby={fileName ? fileNameId : undefined}
+          onClick={openPicker}
+        >
+          <Icon name="import" />
+          {t("import_button")}
+        </button>
+        {fileName && (
+          <span id={fileNameId} className="import-file-name">
+            {fileName}
+          </span>
+        )}
       </div>
       {/* Outside the live region (#452): the count changes with every poll, and
           inside it every change would be read out. Milestones go through the
