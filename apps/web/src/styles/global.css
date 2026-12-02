@@ -283,7 +283,10 @@ h2 {
 /* Shell: full-height flex layout */
 .shell {
   display: flex;
-  min-height: 100vh;
+  /* The visible viewport (#198): on a phone 100vh is the large viewport, so a
+     short page's footer would start under the fixed bar while the browser's
+     toolbar shows. */
+  min-height: 100dvh;
 }
 
 /* Sidebar — the cabinet. Dark in BOTH themes (#222): the nav is the only dark

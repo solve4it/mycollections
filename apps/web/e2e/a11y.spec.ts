@@ -1632,6 +1632,10 @@ test.describe("accessibility", () => {
  */
 test.describe("the app footer", () => {
   test("the footer clears the bottom bar (#198)", async ({ page, api }) => {
+    // Only a phone has a bar to clear; on desktop any last element ends inside
+    // the scrolled viewport, so the check would prove nothing there. The short
+    // page test covers the desktop layout.
+    test.skip(test.info().project.name !== "mobile-dark", "only a phone has a bottom bar");
     await api.reset();
     const collection = await api.createCollection({ name: "Vinyl records", fields: FIELDS });
     // Nine: long enough to scroll on a phone, and long enough that Tab, left to
@@ -1649,15 +1653,6 @@ test.describe("the app footer", () => {
 
     const viewport = page.viewportSize();
     if (!viewport) throw new Error("the projects all set a viewport");
-    const mobile = test.info().project.name === "mobile-dark";
-
-    if (!mobile) {
-      const box = await footer.boundingBox();
-      expect(box, "the footer must render").not.toBeNull();
-      expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(viewport.height + 1);
-      return;
-    }
-
     const bottomNav = page.getByRole("navigation", { name: "Bottom navigation" });
     const navBox = await bottomNav.boundingBox();
     if (!navBox) throw new Error("the bottom bar must render on a phone");
