@@ -6,7 +6,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Shell } from "./components/Shell.js";
 import { createAppRouter } from "./router.js";
@@ -64,7 +64,7 @@ function lastReport(): { context: Record<string, unknown> } {
  * holds the route-change announcement until such a screen publishes a name, and
  * a screen that threw never will.
  */
-function renderThrowingRoute({ arriveFromAnotherPage = false, path = "/boom" } = {}) {
+function renderThrowingRoute({ arriveFromAnotherPage = false, path = "/boom", initialEntry = path } = {}) {
   const rootRoute = createRootRoute({
     component: () => (
       <Shell>
@@ -88,7 +88,7 @@ function renderThrowingRoute({ arriveFromAnotherPage = false, path = "/boom" } =
   });
   const router = createAppRouter({
     routeTree: rootRoute.addChildren([startRoute, boomRoute]),
-    history: createMemoryHistory({ initialEntries: [arriveFromAnotherPage ? "/" : path] }),
+    history: createMemoryHistory({ initialEntries: [arriveFromAnotherPage ? "/" : initialEntry] }),
   });
   render(<RouterProvider router={router} />);
 }
@@ -194,6 +194,50 @@ describe("the app router's handling of a route render error", () => {
     renderThrowingRoute({ path: "/collections/boom" });
     await screen.findByRole("alert");
 
-    expect(screen.getByRole("link", { name: "Back to collections" })).not.toHaveAttribute("aria-current");
+    const link = screen.getByRole("link", { name: "Back to collections" });
+    expect(link).toHaveAttribute("href", "/collections");
+    expect(link).not.toHaveAttribute("aria-current");
+  });
+
+  /**
+   * The way out is only offered where it leads somewhere else (#356).
+   *
+   * At `/collections` itself the link points at the URL already in the address
+   * bar: following it re-mounts the match that just threw, the same bug throws
+   * again, and a second report is filed — the reason the screen takes no
+   * `reset`. Reload is the one control that recovers, so it is the only one left.
+   */
+  it("offers no way out that leads straight back to the crash", async () => {
+    renderThrowingRoute({ path: "/collections" });
+    const alert = await screen.findByRole("alert");
+
+    expect(screen.queryByRole("link", { name: "Back to collections" })).toBeNull();
+    expect(within(alert).queryAllByRole("link")).toEqual([]);
+    expect(within(alert).getAllByRole("button").map((button) => button.textContent)).toEqual(["Reload"]);
+    expect(document.activeElement).toBe(alert);
+  });
+
+  /** The router's own match, not a string comparison: a trailing slash is the same page. */
+  it("treats the destination with a trailing slash as the same page", async () => {
+    renderThrowingRoute({ path: "/collections", initialEntry: "/collections/" });
+    const alert = await screen.findByRole("alert");
+
+    expect(within(alert).queryAllByRole("link")).toEqual([]);
+    expect(within(alert).getAllByRole("button").map((button) => button.textContent)).toEqual(["Reload"]);
+  });
+
+  /**
+   * A search string makes it a different address: following the link drops it,
+   * which may be exactly what gets the user out of a crash the query caused. It
+   * is the same rule that decides `aria-current`, so the link stays and is not
+   * marked as the current page.
+   */
+  it("keeps the way out when the crashed address carries a search string", async () => {
+    renderThrowingRoute({ path: "/collections", initialEntry: "/collections?view=grid" });
+    const alert = await screen.findByRole("alert");
+
+    const link = within(alert).getByRole("link", { name: "Back to collections" });
+    expect(link).toHaveAttribute("href", "/collections");
+    expect(link).not.toHaveAttribute("aria-current");
   });
 });
