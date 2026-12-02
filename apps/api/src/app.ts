@@ -186,9 +186,11 @@ export async function buildApp(options: AppOptions) {
 
   // One failure counter for the whole app, shared by the bearer guard and pairing
   // (#247). Closing the app releases every reply it is holding, so shutdown is not
-  // slowed by a 5 s hold.
+  // slowed by a 5 s hold. `preClose`, not `onClose`: Fastify's own server.close()
+  // runs before any plugin's onClose and waits for in-flight requests — a held
+  // reply is one, so an onClose release would only run after every hold expired.
   const authFailures = options.authFailures ?? new FailureThrottle();
-  app.addHook("onClose", async () => authFailures.close());
+  app.addHook("preClose", async () => authFailures.close());
 
   // Public surface: registered on the root instance, outside the authenticated scope
   // below. Swagger (registered above, dev only) is public for the same reason.

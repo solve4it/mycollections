@@ -651,14 +651,21 @@ describe("authentication failures (#247)", () => {
           signal.addEventListener("abort", () => resolve(), { once: true });
         }),
     });
+    // A real listening server, not inject: Fastify's own server.close() waits
+    // for in-flight requests, and a held reply is one. inject has no server, so
+    // it cannot tell whether the holds are released before that wait or after.
     const app = await buildApp({ db: handle, token: TEST_TOKEN, authFailures: throttle });
-    const pending = get(app, "/api/collections", WRONG);
+    const address = await app.listen({ port: 0, host: "127.0.0.1" });
+    const pending = fetch(`${address}/api/collections`, {
+      headers: { authorization: WRONG, connection: "close" },
+    });
     await held;
-    await app.close();
+    const closing = app.close();
     const res = await pending;
-    expect(res.statusCode).toBe(401);
-    expect(res.json()).toStrictEqual({ error: "Unauthorized" });
-  });
+    await closing;
+    expect(res.status).toBe(401);
+    expect(await res.json()).toStrictEqual({ error: "Unauthorized" });
+  }, 5_000);
 
   it("logs one warning with allowlisted fields, nothing at error level, and never the credential", async () => {
     const { Writable } = await import("node:stream");

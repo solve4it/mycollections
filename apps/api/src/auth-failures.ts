@@ -4,8 +4,10 @@
  *
  * It is not brute-force protection. A correct token or pairing code never reaches it,
  * so a client that gives up on a slow reply loses nothing but that reply. What makes
- * guessing hopeless is the secrets themselves: 256 bits each (device-token.ts,
- * pairing.ts). What this adds is that a stuck client or a guessing loop can no longer
+ * guessing hopeless is the secrets themselves: the generated device token and the
+ * pairing code are 256 bits each (device-token.ts, pairing.ts), while an `API_TOKEN`
+ * the operator sets is only as strong as they make it (startup warns under 32
+ * characters, config.ts). What this adds is that a stuck client or a guessing loop can no longer
  * spin at full speed, and that someone reading the log is told it is happening.
  *
  * One counter per app: on a loopback API every client shares an address, so an
