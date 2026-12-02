@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   checkImportedFields,
+  checkItemFields,
   type DeletedItem,
   type FieldDefinition,
   filterSuitsField,
@@ -40,6 +41,16 @@ export type ImportRowsResult =
   | { ok: true; created: number }
   | { ok: false; reason: "not-found" }
   | { ok: false; reason: "invalid"; row: number; issue: ImportIssue | "unknown-field" };
+
+/**
+ * A create or edit checked against the collection's fields (#465). A refusal
+ * carries a fixed word, never a value or a field id: both are the user's data.
+ */
+export type CheckedItemWriteResult =
+  | { ok: true; item: Item }
+  | { ok: false; reason: "collection-not-found" }
+  | { ok: false; reason: "item-not-found" }
+  | { ok: false; reason: "invalid"; issue: ImportIssue | "unknown-field" };
 
 /** A collection's live items and the owned ones among them — the dashboard's numbers (#42). */
 export interface CollectionItemTally {
@@ -406,6 +417,75 @@ export class ItemsRepository {
     });
   }
 
+  /** A live collection's field definitions, read inside the caller's transaction. */
+  #liveDefinitions(tx: Pick<Db, "select">, collectionId: string): FieldDefinition[] | null {
+    const collection = tx
+      .select({ fields: schema.collections.fields })
+      .from(schema.collections)
+      .where(and(eq(schema.collections.id, collectionId), isNull(schema.collections.deletedAt)))
+      .get();
+    return collection ? (JSON.parse(collection.fields) as FieldDefinition[]) : null;
+  }
+
+  /**
+   * Adds one item whose fields pass core's `checkItemFields` against the live
+   * collection's definitions (#465), read in the same transaction as the insert
+   * so the fields cannot change between the check and the write. The API's
+   * create goes through here; `create` stays unchecked for restores and tests.
+   */
+  createChecked(input: CreateItemInput): CheckedItemWriteResult {
+    return this.#db.transaction((tx) => {
+      const definitions = this.#liveDefinitions(tx, input.collectionId);
+      if (!definitions) return { ok: false, reason: "collection-not-found" } as const;
+      const checked = checkItemFields(definitions, input.fields);
+      if (!checked.ok) return { ok: false, reason: "invalid", issue: checked.issue } as const;
+      const now = new Date().toISOString();
+      const item = ItemSchema.parse({
+        id: randomUUID(),
+        collectionId: input.collectionId,
+        status: input.status ?? "owned",
+        fields: checked.fields,
+        createdAt: now,
+        updatedAt: now,
+        deletedAt: null,
+      });
+      tx.insert(schema.items).values(itemToRow(item)).run();
+      return { ok: true, item } as const;
+    });
+  }
+
+  /**
+   * Edits a live item of a live collection (#465). Sent `fields` replace the
+   * stored ones whole and are checked against the definitions, keeping any value
+   * sent back as stored (see `checkItemFields`); a status-only edit checks
+   * nothing. The collection, the item and the write share one transaction.
+   */
+  updateChecked(collectionId: string, itemId: string, patch: UpdateItemInput): CheckedItemWriteResult {
+    return this.#db.transaction((tx) => {
+      const definitions = this.#liveDefinitions(tx, collectionId);
+      if (!definitions) return { ok: false, reason: "collection-not-found" } as const;
+      const row = tx.select().from(schema.items).where(eq(schema.items.id, itemId)).get();
+      if (!row || row.deletedAt !== null || row.collectionId !== collectionId) {
+        return { ok: false, reason: "item-not-found" } as const;
+      }
+      const existing = rowToItem(row);
+      let fields = existing.fields;
+      if (patch.fields !== undefined) {
+        const checked = checkItemFields(definitions, patch.fields, existing.fields);
+        if (!checked.ok) return { ok: false, reason: "invalid", issue: checked.issue } as const;
+        fields = checked.fields;
+      }
+      const item = ItemSchema.parse({
+        ...existing,
+        status: patch.status ?? existing.status,
+        fields,
+        updatedAt: new Date().toISOString(),
+      });
+      tx.update(schema.items).set(itemToRow(item)).where(eq(schema.items.id, itemId)).run();
+      return { ok: true, item } as const;
+    });
+  }
+
   async getById(id: string, options: ReadOptions = {}): Promise<Item | null> {
     const row = this.#db.select().from(schema.items).where(eq(schema.items.id, id)).get();
     if (!row || (row.deletedAt !== null && !options.includeDeleted)) {
@@ -608,7 +688,7 @@ export class ItemsRepository {
    * One transaction: find the items whose tags hold `needle` with the filter's
    * own SQL test, rewrite each list in JavaScript, and write back only those
    * that changed. Non-text elements stay as they are, and a value that is not
-   * a list is skipped — the API does not check item fields against the schema.
+   * a list is skipped — items saved before #465, or restored from a backup, may hold any shape.
    * The update trigger reindexes each written row for search.
    */
   #rewriteTags(

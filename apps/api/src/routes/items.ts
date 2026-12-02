@@ -6,11 +6,12 @@ import {
   type ItemFilter,
   ItemImportRequestSchema,
   type ItemSort,
+  type ItemStatus,
   parseItemFilters,
   parseItemSort,
 } from "@mycollections/core";
-import { type DatabaseHandle, InvalidItemQueryError } from "@mycollections/db";
-import type { FastifyInstance } from "fastify";
+import { type CheckedItemWriteResult, type DatabaseHandle, InvalidItemQueryError } from "@mycollections/db";
+import type { FastifyInstance, FastifyReply } from "fastify";
 import { oneWithPrimaryMedia, withPrimaryMedia } from "./item-response.js";
 
 const createBodySchema = {
@@ -166,24 +167,32 @@ export async function registerItemRoutes(app: FastifyInstance, db: DatabaseHandl
     return changeTags(id, () => db.items.removeTag(id, field, value));
   });
 
+  /**
+   * Refuses a create or edit whose values do not fit the collection's fields
+   * (#465). Fixed text and a fixed word only: never a value or a field id, both
+   * the user's data.
+   */
+  function sendWriteResult(reply: FastifyReply, result: CheckedItemWriteResult, code: 200 | 201) {
+    if (result.ok) return oneWithPrimaryMedia(db, result.item).then((item) => reply.code(code).send(item));
+    if (result.reason === "collection-not-found") throw app.httpErrors.notFound("Collection not found");
+    if (result.reason === "item-not-found") throw app.httpErrors.notFound("Item not found");
+    return reply
+      .code(400)
+      .send({ statusCode: 400, error: "Bad Request", message: "Invalid item", issue: result.issue });
+  }
+
   app.post("/api/collections/:id/items", { schema: { body: createBodySchema } }, async (request, reply) => {
     const { id } = request.params as { id: string };
-    const body = request.body as { status?: string; fields: Record<string, unknown> };
-    const collection = await db.collections.getById(id);
-    if (!collection) throw app.httpErrors.notFound("Collection not found");
+    const body = request.body as { status?: ItemStatus; fields: Record<string, unknown> };
+    let result: CheckedItemWriteResult;
     try {
-      const item = await db.items.create({
-        collectionId: id,
-        // biome-ignore lint/suspicious/noExplicitAny: narrowed by schema enum
-        status: body.status as any,
-        fields: body.fields,
-      });
-      return reply.code(201).send(await oneWithPrimaryMedia(db, item));
+      result = db.items.createChecked({ collectionId: id, status: body.status, fields: body.fields });
     } catch {
       // Never the thrown message: Zod's lists each issue's path, which holds the
       // field id, and can quote the value — both the user's data.
       throw app.httpErrors.badRequest("Invalid item");
     }
+    return sendWriteResult(reply, result, 201);
   });
 
   /**
@@ -225,19 +234,18 @@ export async function registerItemRoutes(app: FastifyInstance, db: DatabaseHandl
     return oneWithPrimaryMedia(db, item);
   });
 
-  app.patch("/api/collections/:id/items/:itemId", { schema: { body: updateBodySchema } }, async (request, _reply) => {
+  app.patch("/api/collections/:id/items/:itemId", { schema: { body: updateBodySchema } }, async (request, reply) => {
     const { id, itemId } = request.params as { id: string; itemId: string };
-    const body = request.body as { status?: string; fields?: Record<string, unknown> };
-    const collection = await db.collections.getById(id);
-    if (!collection) throw app.httpErrors.notFound("Collection not found");
-    // Ownership must be checked before the update runs — a 404 must never
-    // leave a side effect behind (an item is only reachable via its own collection).
-    const existing = await db.items.getById(itemId);
-    if (!existing || existing.collectionId !== id) throw app.httpErrors.notFound("Item not found");
-    // biome-ignore lint/suspicious/noExplicitAny: narrowed by schema enum
-    const updated = await db.items.update(itemId, { status: body.status as any, fields: body.fields });
-    if (!updated) throw app.httpErrors.notFound("Item not found");
-    return oneWithPrimaryMedia(db, updated);
+    const body = request.body as { status?: ItemStatus; fields?: Record<string, unknown> };
+    // The repository reads the collection and the item, checks ownership and the
+    // values, and writes, all in one transaction: a 404 or a refusal writes nothing.
+    let result: CheckedItemWriteResult;
+    try {
+      result = db.items.updateChecked(id, itemId, { status: body.status, fields: body.fields });
+    } catch {
+      throw app.httpErrors.badRequest("Invalid item");
+    }
+    return sendWriteResult(reply, result, 200);
   });
 
   app.post("/api/collections/:id/items/:itemId/restore", async (request, _reply) => {

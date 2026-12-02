@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { type FieldDefinition, FieldDefinitionSchema } from "./field.js";
 import {
   checkImportedFields,
+  checkItemFields,
   coerceCell,
   coerceStatus,
   emptyFieldValue,
@@ -204,6 +205,12 @@ describe("validateFieldValue", () => {
     expect(validateFieldValue(text, "a".repeat(ITEM_IMPORT_MAX_CELL_LENGTH + 1))).toBe("too-long");
   });
 
+  it("takes an image field's web address by the url rule, as the item form stores it (#465)", () => {
+    expect(validateFieldValue(image, "https://example.com/a.png")).toBeNull();
+    expect(validateFieldValue(image, "javascript:alert(1)")).toBe("invalid");
+    expect(validateFieldValue(image, "ftp://example.com/a.png")).toBe("invalid");
+  });
+
   it("refuses an empty value in a required field", () => {
     expect(validateFieldValue(field({ type: "text", required: true }), "")).toBe("required");
     expect(validateFieldValue(field({ type: "tags", required: true }), [])).toBe("required");
@@ -259,5 +266,75 @@ describe("ItemImportRequestSchema", () => {
     expect(ItemImportRequestSchema.safeParse({ items: [{ fields: {}, id: "x" }] }).success).toBe(false);
     expect(ItemImportRequestSchema.safeParse({ items: [{ fields: {} }], extra: 1 }).success).toBe(false);
     expect(ItemImportRequestSchema.safeParse({ items: [{ status: "sold", fields: {} }] }).success).toBe(false);
+  });
+});
+
+describe("checkItemFields (#465)", () => {
+  const defs = [
+    field({ id: "title", type: "text", required: true }),
+    field({ id: "grade", type: "select", options: ["Mint", "Good"] }),
+    field({ id: "stars", type: "rating", max: 3 }),
+    field({ id: "colors", type: "multiselect", options: ["Red", "Green"] }),
+    field({ id: "isbn", type: "text", required: true }),
+  ];
+  // Saved before "Fair" left the options, the rating max dropped to 3, "isbn"
+  // became required, and the "shelf" field was deleted.
+  const stored = { title: "Dune", grade: "Fair", stars: 5, colors: ["Blue"], isbn: "", shelf: "A1" };
+
+  it("checks a new item the way an import row is checked", () => {
+    expect(checkItemFields(defs, { title: "Dune", isbn: "x" })).toEqual({
+      ok: true,
+      fields: { title: "Dune", grade: "", stars: null, colors: [], isbn: "x" },
+    });
+    expect(checkItemFields(defs, { title: "Dune", isbn: "x", grade: "Fair" })).toEqual({
+      ok: false,
+      issue: "invalid",
+      fieldId: "grade",
+    });
+    expect(checkItemFields(defs, { title: "Dune", isbn: "x", shelf: "A1" })).toEqual({
+      ok: false,
+      issue: "unknown-field",
+    });
+  });
+
+  it("keeps every value an edit sends back unchanged, even one today's fields would refuse", () => {
+    expect(checkItemFields(defs, stored, stored)).toEqual({ ok: true, fields: stored });
+  });
+
+  it("checks a value the edit changes", () => {
+    expect(checkItemFields(defs, { ...stored, stars: 4 }, stored)).toEqual({
+      ok: false,
+      issue: "invalid",
+      fieldId: "stars",
+    });
+    expect(checkItemFields(defs, { ...stored, grade: "Good", stars: 2 }, stored)).toMatchObject({ ok: true });
+    expect(checkItemFields(defs, { ...stored, isbn: "", title: "" }, stored)).toEqual({
+      ok: false,
+      issue: "required",
+      fieldId: "title",
+    });
+  });
+
+  it("keeps a multiselect's old choices while the edit ticks a current one, but takes no new stale one", () => {
+    expect(checkItemFields(defs, { ...stored, colors: ["Blue", "Red"] }, stored)).toMatchObject({
+      ok: true,
+      fields: { colors: ["Blue", "Red"] },
+    });
+    expect(checkItemFields(defs, { ...stored, colors: ["Blue", "Pink"] }, stored)).toEqual({
+      ok: false,
+      issue: "invalid",
+      fieldId: "colors",
+    });
+  });
+
+  it("compares a field the item never stored with its empty value", () => {
+    const { isbn: _isbn, ...older } = stored;
+    expect(checkItemFields(defs, { ...older, isbn: "" }, older)).toMatchObject({ ok: true });
+  });
+
+  it("refuses a deleted field's key unless it comes back as stored", () => {
+    expect(checkItemFields(defs, { ...stored, shelf: "B2" }, stored)).toEqual({ ok: false, issue: "unknown-field" });
+    const polluted = JSON.parse('{"title":"Dune","isbn":"x","__proto__":{"x":1}}');
+    expect(checkItemFields(defs, polluted, stored)).toEqual({ ok: false, issue: "unknown-field" });
   });
 });

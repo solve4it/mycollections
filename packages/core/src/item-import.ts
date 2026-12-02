@@ -176,6 +176,9 @@ function checkShape(field: FieldDefinition, value: unknown): ImportIssue | null 
     case "date":
       return typeof value === "string" && isIsoDate(value) ? null : "invalid";
     case "url":
+    // The item form takes an image field as a web address (#465); the picture
+    // files themselves are the item's media, never a field value.
+    case "image":
       return isText(value) && UrlSchema.safeParse(value).success ? null : "invalid";
     case "email":
       return isText(value) && EmailSchema.safeParse(value).success ? null : "invalid";
@@ -191,8 +194,6 @@ function checkShape(field: FieldDefinition, value: unknown): ImportIssue | null 
       return Array.isArray(value) && value.every((v) => isText(v) && v !== "" && v.trim() === v && !v.includes(","))
         ? null
         : "invalid";
-    case "image":
-      return "invalid";
   }
 }
 
@@ -214,27 +215,65 @@ export type CheckedFields =
   | { ok: false; issue: "unknown-field" }
   | { ok: false; issue: ImportIssue; fieldId: string };
 
+/** Whether two JSON values are the same: strings, numbers, booleans, null and arrays of them. */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((v, i) => sameValue(v, b[i]));
+  return a === b;
+}
+
 /**
- * Checks one imported row's fields against the collection's definitions: every
- * key must be a field of the collection, every value valid for its field, and
- * every required field filled. Fields the row leaves out get their empty value,
- * so the stored item has one key per field, as a form-made item does.
+ * Checks an item's fields against the collection's definitions: every key must
+ * be a field of the collection, every value valid for its field, and every
+ * required field filled. Fields the values leave out get their empty value, so
+ * the stored item has one key per field, as a form-made item does.
+ *
+ * `previous` is the item's stored fields, for an edit (#465). The item form
+ * sends every field back, so a value an edit returns unchanged is kept even if
+ * today's definitions would refuse it — an option since removed, a rating over
+ * a lowered maximum, a field made required later, a deleted field's key —
+ * because refusing it would leave old items impossible to edit. A field the
+ * item never stored counts as holding its empty value. A multiselect may keep
+ * any of its old choices while the edit changes the others.
  */
+export function checkItemFields(
+  definitions: readonly FieldDefinition[],
+  values: Record<string, unknown>,
+  previous?: Record<string, unknown>,
+): CheckedFields {
+  const known = new Set(definitions.map((definition) => definition.id));
+  const kept = (key: string) =>
+    previous !== undefined && Object.hasOwn(previous, key) && sameValue(values[key], previous[key]);
+  // Object.keys sees an own "__proto__" key, which JSON.parse creates.
+  const extra = Object.keys(values).filter((key) => !known.has(key));
+  if (extra.some((key) => !kept(key))) return { ok: false, issue: "unknown-field" };
+  const fields: [string, unknown][] = [];
+  for (const definition of definitions) {
+    const value = Object.hasOwn(values, definition.id) ? values[definition.id] : emptyFieldValue(definition);
+    fields.push([definition.id, value]);
+    if (previous !== undefined) {
+      const stored = Object.hasOwn(previous, definition.id) ? previous[definition.id] : emptyFieldValue(definition);
+      if (sameValue(value, stored)) continue;
+      if (definition.type === "multiselect" && Array.isArray(stored)) {
+        const old = stored.filter((choice): choice is string => typeof choice === "string");
+        const widened = { ...definition, options: [...definition.options, ...old] };
+        const issue = validateFieldValue(widened, value);
+        if (issue !== null) return { ok: false, issue, fieldId: definition.id };
+        continue;
+      }
+    }
+    const issue = validateFieldValue(definition, value);
+    if (issue !== null) return { ok: false, issue, fieldId: definition.id };
+  }
+  for (const key of extra) fields.push([key, values[key]]);
+  return { ok: true, fields: Object.fromEntries(fields) };
+}
+
+/** One imported row's fields: `checkItemFields` for a new item. */
 export function checkImportedFields(
   definitions: readonly FieldDefinition[],
   values: Record<string, unknown>,
 ): CheckedFields {
-  const known = new Set(definitions.map((definition) => definition.id));
-  // Object.keys sees an own "__proto__" key, which JSON.parse creates.
-  if (Object.keys(values).some((key) => !known.has(key))) return { ok: false, issue: "unknown-field" };
-  const fields: [string, unknown][] = [];
-  for (const definition of definitions) {
-    const value = Object.hasOwn(values, definition.id) ? values[definition.id] : emptyFieldValue(definition);
-    const issue = validateFieldValue(definition, value);
-    if (issue !== null) return { ok: false, issue, fieldId: definition.id };
-    fields.push([definition.id, value]);
-  }
-  return { ok: true, fields: Object.fromEntries(fields) };
+  return checkItemFields(definitions, values);
 }
 
 /** The body of an item import: rows already typed, at most ITEM_IMPORT_MAX_ROWS. */

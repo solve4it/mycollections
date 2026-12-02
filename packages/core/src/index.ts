@@ -48,6 +48,7 @@ export {
   type CheckedFields,
   type CoerceResult,
   checkImportedFields,
+  checkItemFields,
   coerceCell,
   coerceStatus,
   emptyFieldValue,

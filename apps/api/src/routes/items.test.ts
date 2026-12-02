@@ -382,7 +382,7 @@ describe("POST /api/collections/:id/items", () => {
       method: "POST",
       url: `/api/collections/${collection.id}/items`,
       headers: { ...auth, "Content-Type": "application/json" },
-      payload: { status: "wanted", fields: {} },
+      payload: { status: "wanted", fields: { title: "Emma" } },
     });
     expect(res.statusCode).toBe(201);
     expect(res.json<Item>().status).toBe("wanted");
@@ -408,6 +408,65 @@ describe("POST /api/collections/:id/items", () => {
       payload: { fields: {} },
     });
     expect(res.statusCode).toBe(404);
+  });
+});
+
+describe("item values checked against the collection's fields on create and edit (#465)", () => {
+  const fields: FieldDefinition[] = [
+    { id: "title", type: "text", label: "Title", required: true },
+    { id: "grade", type: "select", label: "Grade", required: false, options: ["Mint", "Fair"] },
+    { id: "cover", type: "image", label: "Cover", required: false },
+  ];
+  let books: Collection;
+  beforeEach(async () => {
+    books = await handle.collections.create({ name: "Shelf", fields, isFiniteSet: false });
+  });
+  const send = async (method: "POST" | "PATCH", url: string, payload: Record<string, unknown>) =>
+    (await makeApp()).inject({ method, url, headers: { ...auth, "Content-Type": "application/json" }, payload });
+
+  it("stores one key per field and takes an image field's web address", async () => {
+    const res = await send("POST", `/api/collections/${books.id}/items`, {
+      fields: { title: "Dune", cover: "https://example.com/dune.jpg" },
+    });
+    expect(res.statusCode).toBe(201);
+    expect(res.json<Item>().fields).toEqual({ title: "Dune", grade: "", cover: "https://example.com/dune.jpg" });
+  });
+
+  it.each([
+    [{ title: "Dune", grade: "do-not-echo" }, "invalid"],
+    [{ grade: "Mint" }, "required"],
+    [{ title: "Dune", "do-not-echo": "x" }, "unknown-field"],
+    [{ title: "Dune", cover: "javascript:do-not-echo" }, "invalid"],
+    [{ title: "x".repeat(10_001) }, "too-long"],
+  ])("refuses a create that does not fit (%#), with a fixed word and nothing stored", async (values, issue) => {
+    const res = await send("POST", `/api/collections/${books.id}/items`, { fields: values });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toEqual({ statusCode: 400, error: "Bad Request", message: "Invalid item", issue });
+    expect(res.body).not.toContain("do-not-echo");
+    expect(await handle.items.listByCollection(books.id)).toEqual([]);
+  });
+
+  it("keeps an edit's untouched old values after the fields moved on, and refuses a changed bad one", async () => {
+    const item = await handle.items.create({
+      collectionId: books.id,
+      fields: { title: "Dune", grade: "Good", cover: "", shelf: "A1" },
+    });
+    const url = `/api/collections/${books.id}/items/${item.id}`;
+    const kept = await send("PATCH", url, { fields: { title: "Dune Messiah", grade: "Good", cover: "", shelf: "A1" } });
+    expect(kept.statusCode).toBe(200);
+    expect(kept.json<Item>().fields).toEqual({ title: "Dune Messiah", grade: "Good", cover: "", shelf: "A1" });
+    const refused = await send("PATCH", url, { fields: { title: "Dune", grade: "Poor", cover: "" } });
+    expect(refused.statusCode).toBe(400);
+    expect(refused.json()).toMatchObject({ message: "Invalid item", issue: "invalid" });
+    expect((await handle.items.getById(item.id))?.fields.title).toBe("Dune Messiah");
+  });
+
+  it("answers 404 for an item in the trash, and leaves it there unchanged", async () => {
+    const item = await handle.items.create({ collectionId: books.id, fields: { title: "Dune" } });
+    await handle.items.softDelete(item.id);
+    const res = await send("PATCH", `/api/collections/${books.id}/items/${item.id}`, { fields: { title: "Back" } });
+    expect(res.statusCode).toBe(404);
+    expect((await handle.items.getById(item.id, { includeDeleted: true }))?.fields.title).toBe("Dune");
   });
 });
 
