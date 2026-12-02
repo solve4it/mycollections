@@ -1386,13 +1386,16 @@ test.describe("accessibility", () => {
     await expect(region).toHaveAttribute("aria-live", "polite");
     await expect(region, "the region must be on the page, and empty, before the import").toBeEmpty();
 
-    await page.getByLabel("Choose backup file").setInputFiles({
+    // The input behind the restore button (#337), hidden as ImageUploader's is.
+    await page.locator('.import-row input[type="file"]').setInputFiles({
       name: "mycollections-export.zip",
       mimeType: "application/zip",
       buffer: backup,
     });
 
     await expect(region).toContainText("Imported 1 collections, 1 items and 0 images");
+    // So the scan covers the chosen name and the button it describes.
+    await expect(page.locator(".import-file-name")).toHaveText("mycollections-export.zip");
     await expectNoAccessibilityViolations(page);
   });
 
@@ -1418,7 +1421,7 @@ test.describe("accessibility", () => {
 
     await page.goto("/settings");
     await page.getByRole("checkbox", { name: "Also add photos to items you already have" }).check();
-    await page.getByLabel("Choose backup file").setInputFiles({
+    await page.locator('.import-row input[type="file"]').setInputFiles({
       name: "mycollections-export.zip",
       mimeType: "application/zip",
       buffer: Buffer.from([0x50, 0x4b, 0x03, 0x04, 0, 0]),

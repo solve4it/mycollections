@@ -785,9 +785,10 @@ test.describe("every action is operable without a pointer", () => {
   });
 
   /**
-   * Settings' own controls. The file picker is the one to prove: it is a native
-   * `<input type="file">` (#337), and a keyboard user reaching it must find a
-   * named, operable control rather than an unlabelled one.
+   * Settings' own controls. The file picker is the one to prove: it is a button
+   * that opens a hidden `<input type="file">` (#337), and a keyboard user
+   * reaching it must find it named, opening the picker on Enter and on Space,
+   * and drawn as the same kind of button as Export beside it.
    */
   test("the settings controls, including the file picker", async ({ page, api }) => {
     await api.reset();
@@ -804,6 +805,30 @@ test.describe("every action is operable without a pointer", () => {
     await picker.focus();
     expect(await focusedControl(page), "the file picker must be reachable and named").toBe(
       'button "Choose backup file"',
+    );
+    for (const key of ["Enter", " "]) {
+      const chooser = page.waitForEvent("filechooser");
+      await picker.press(key);
+      expect((await chooser).isMultiple(), `${JSON.stringify(key)} must open a picker for one backup`).toBe(false);
+    }
+
+    // The same family as Export (#337): the bare native widget it replaced
+    // shared none of these with the button beside it.
+    const looks = (name: string) =>
+      page.getByRole("button", { name }).evaluate((element) => {
+        const style = getComputedStyle(element);
+        return {
+          borderTopWidth: style.borderTopWidth,
+          borderTopColor: style.borderTopColor,
+          backgroundColor: style.backgroundColor,
+          minHeight: style.minHeight,
+          paddingLeft: style.paddingLeft,
+          fontFamily: style.fontFamily,
+          borderTopLeftRadius: style.borderTopLeftRadius,
+        };
+      });
+    expect(await looks("Choose backup file"), "the restore picker must look like Export").toEqual(
+      await looks("Export data"),
     );
 
     // The attach option (#453) is a plain checkbox that Space operates.
@@ -1095,16 +1120,25 @@ test.describe("focus while an action is in flight", () => {
 
     const held = await holdRequest(page, "**/api/import", "POST");
     await picker.focus();
-    await picker.setInputFiles({ name: "backup.zip", mimeType: "application/zip", buffer: backup });
+    const chooser = page.waitForEvent("filechooser");
+    await page.keyboard.press("Enter");
+    await (await chooser).setFiles({ name: "backup.zip", mimeType: "application/zip", buffer: backup });
 
     await held.arrived;
     await expectMarkedBusy(picker);
     expect(await focusedControl(page), "focus must stay on the file picker while the import runs").toBe(
       'button "Choose backup file" [disabled]',
     );
+    // Busy refuses the picker itself (#337), not just the file it returns.
+    // Playwright raises the event only while something listens, so listen first.
+    let opened = 0;
+    page.on("filechooser", () => opened++);
+    await page.keyboard.press("Enter");
+    await page.keyboard.press(" ");
 
     held.release();
     await expect(page.locator(".import-live")).toContainText("Imported");
+    expect(opened, "a busy picker must not open the file dialog").toBe(0);
   });
 
   /**
@@ -1125,7 +1159,9 @@ test.describe("focus while an action is in flight", () => {
 
     const poll = await holdRequest(page, "**/api/import/*-*", "GET");
     await picker.focus();
-    await picker.setInputFiles({ name: "backup.zip", mimeType: "application/zip", buffer: backup });
+    const chooser = page.waitForEvent("filechooser");
+    await page.keyboard.press("Enter");
+    await (await chooser).setFiles({ name: "backup.zip", mimeType: "application/zip", buffer: backup });
 
     await poll.arrived;
     await expectMarkedBusy(picker);

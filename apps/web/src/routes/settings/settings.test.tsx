@@ -87,6 +87,18 @@ function importLiveRegion(): HTMLElement {
   return region;
 }
 
+/**
+ * The restore picker is a button (#337); the file input behind it is hidden,
+ * out of the accessibility tree, so it is found by selector, never by label.
+ */
+const pickerButton = () => screen.findByRole("button", { name: "Choose backup file" });
+async function backupInput(): Promise<HTMLInputElement> {
+  await pickerButton();
+  const input = document.querySelector<HTMLInputElement>('.import-row input[type="file"]');
+  if (!input) throw new Error("no backup file input");
+  return input;
+}
+
 function selectFile(input: HTMLElement, contents: string, name = "backup.json") {
   const file = new File([contents], name, { type: "application/json" });
   fireEvent.change(input, { target: { files: [file] } });
@@ -365,40 +377,87 @@ describe("SettingsPage export archives (#45)", () => {
 describe("SettingsPage data import", () => {
   it("sends an export archive as it is, without reading it as JSON (#45)", async () => {
     renderSettings();
-    const file = selectArchive(await screen.findByLabelText(/choose backup file/i));
+    const file = selectArchive(await backupInput());
     await waitFor(() => expect(importData).toHaveBeenCalledWith({ archive: file }, "skip"));
   });
 
   it("offers archives in the file picker as well as JSON backups (#45)", async () => {
     renderSettings();
-    const input = await screen.findByLabelText(/choose backup file/i);
+    const input = await backupInput();
     expect(input.getAttribute("accept")?.split(",")).toEqual([".zip", "application/zip", ".json", "application/json"]);
   });
 
   it("says a backup is too large to import, which is not the same as a broken one (#45)", async () => {
     vi.mocked(importData).mockRejectedValue(new ApiError(413));
     renderSettings();
-    selectArchive(await screen.findByLabelText(/choose backup file/i));
+    selectArchive(await backupInput());
     expect(await screen.findByRole("alert")).toHaveTextContent("That backup is larger than an import allows.");
   });
 
   it("says another import is still running (#45)", async () => {
     vi.mocked(importData).mockRejectedValue(new ApiError(409));
     renderSettings();
-    selectArchive(await screen.findByLabelText(/choose backup file/i));
+    selectArchive(await backupInput());
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Another import is still running. Try again when it has finished.",
     );
   });
 
-  it("renders a file picker for import", async () => {
+  it("offers the restore picker as a quiet button like Export, the file input hidden (#337)", async () => {
     renderSettings();
-    expect(await screen.findByLabelText(/choose backup file/i)).toBeInTheDocument();
+    const button = await pickerButton();
+    expect(button.tagName).toBe("BUTTON");
+    expect(button).toHaveClass("button-quiet", "touch-target");
+    const input = await backupInput();
+    expect(input).toHaveAttribute("hidden");
+    expect(input).not.toHaveAttribute("aria-label");
+    expect(input).not.toHaveAttribute("id");
+    // The button is the control: nothing is labelled by the old name any more.
+    expect(screen.queryByLabelText(/choose backup file/i)).toBeNull();
+  });
+
+  it("opens the picker from the button (#337)", async () => {
+    renderSettings();
+    const click = vi.spyOn(await backupInput(), "click");
+    fireEvent.click(await pickerButton());
+    expect(click).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the chosen file's name and describes the button with it, without announcing it (#337)", async () => {
+    renderSettings();
+    const button = await pickerButton();
+    const input = await backupInput();
+    expect(button).not.toHaveAttribute("aria-describedby");
+
+    selectFile(input, JSON.stringify({ version: 1, exportedAt: "x", collections: [], items: [] }), "my-backup.json");
+    expect(await screen.findByText("my-backup.json")).toBeVisible();
+    expect(button).toHaveAccessibleDescription("my-backup.json");
+    expect(button).toHaveAccessibleName("Choose backup file");
+    // A description, not news: the import's own region speaks for the import.
+    expect(screen.getByText("my-backup.json").closest("[aria-live]")).toBeNull();
+
+    await waitFor(() => expect(importLiveRegion()).toHaveTextContent(/imported 2 collections/i));
+    selectFile(input, JSON.stringify({ version: 1, exportedAt: "x", collections: [], items: [] }), "other-backup.json");
+    expect(await screen.findByText("other-backup.json")).toBeVisible();
+    expect(screen.queryByText("my-backup.json")).toBeNull();
+    expect(button).toHaveAccessibleDescription("other-backup.json");
+  });
+
+  // A smoke test: jsdom keeps no file input value, so this passes with or
+  // without the reset. The reset itself is pinned at the input's setter in the
+  // busy test below; a real browser's behavior needs the e2e suite.
+  it("imports the same file again when it is chosen a second time (#337)", async () => {
+    renderSettings();
+    const input = await backupInput();
+    selectFile(input, JSON.stringify({ version: 1, exportedAt: "x", collections: [], items: [] }), "same.json");
+    await waitFor(() => expect(importLiveRegion()).toHaveTextContent(/imported 2 collections/i));
+    selectFile(input, JSON.stringify({ version: 1, exportedAt: "x", collections: [], items: [] }), "same.json");
+    await waitFor(() => expect(importData).toHaveBeenCalledTimes(2));
   });
 
   it("imports a chosen file and reports the counts", async () => {
     renderSettings();
-    const input = await screen.findByLabelText(/choose backup file/i);
+    const input = await backupInput();
     selectFile(input, JSON.stringify({ version: 1, exportedAt: "x", collections: [], items: [] }));
 
     await waitFor(() => expect(importData).toHaveBeenCalledTimes(1));
@@ -421,7 +480,7 @@ describe("SettingsPage data import", () => {
     vi.mocked(importData).mockReturnValue(inFlight.promise);
 
     renderSettings();
-    const input = await screen.findByLabelText(/choose backup file/i);
+    const input = await backupInput();
 
     const before = importLiveRegion();
     expect(before).toHaveAttribute("aria-live", "polite");
@@ -453,7 +512,7 @@ describe("SettingsPage data import", () => {
 
   it("rejects a file that is not valid JSON", async () => {
     renderSettings();
-    const input = await screen.findByLabelText(/choose backup file/i);
+    const input = await backupInput();
     selectFile(input, "this is not json");
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/import failed/i);
@@ -465,10 +524,10 @@ describe("SettingsPage data import", () => {
     vi.mocked(importData).mockReturnValue(inFlight.promise);
 
     renderSettings();
-    const input = await screen.findByLabelText(/choose backup file/i);
+    const input = await backupInput();
     selectFile(input, JSON.stringify({ version: 1, exportedAt: "x", collections: [], items: [] }));
 
-    await screen.findByLabelText(/choose backup file/i);
+    await pickerButton();
     await waitFor(() => expect(importLiveRegion()).toHaveTextContent("Importing your backup…"));
 
     inFlight.settle({ summary: IMPORT_SUMMARY });
@@ -477,29 +536,37 @@ describe("SettingsPage data import", () => {
     expect(screen.queryByText("Importing your backup…")).not.toBeInTheDocument();
   });
 
-  // Marked busy rather than disabled (#368). A `disabled` input drops focus to
+  // Marked busy rather than disabled (#368). A `disabled` control drops focus to
   // <body>, so a keyboard user who chose a file was thrown out of the page by
-  // the import starting; the refusal of a second file moved into the handler.
+  // the import starting. The button refuses the picker while busy (#337), and
+  // the change handler still ignores a file chosen anyway.
   it("marks the file picker busy while the import is in flight and clears it afterwards", async () => {
     const inFlight = deferred<ImportResult>();
     vi.mocked(importData).mockReturnValue(inFlight.promise);
 
     renderSettings();
-    const input = await screen.findByLabelText(/choose backup file/i);
+    const button = await pickerButton();
+    const input = await backupInput();
     selectFile(input, JSON.stringify({ version: 1, exportedAt: "x", collections: [], items: [] }));
 
-    await waitFor(() => expect(input).toHaveAttribute("aria-disabled", "true"));
+    await waitFor(() => expect(button).toHaveAttribute("aria-disabled", "true"));
     // In the tab order throughout, and still saying what it is.
-    expect(input).toBeEnabled();
-    expect(input).toHaveAccessibleName("Choose backup file");
+    expect(button).toBeEnabled();
+    expect(button).toHaveAccessibleName("Choose backup file");
 
-    // A second file chosen mid-import is refused rather than queued.
+    // The picker is refused while busy...
+    const click = vi.spyOn(input, "click");
+    fireEvent.click(button);
+    expect(click).not.toHaveBeenCalled();
+    // ...and a second file chosen mid-import is refused rather than queued.
     selectFile(input, JSON.stringify({ version: 1, exportedAt: "x", collections: [], items: [] }));
     expect(vi.mocked(importData)).toHaveBeenCalledTimes(1);
 
     inFlight.settle({ summary: IMPORT_SUMMARY });
 
-    await waitFor(() => expect(input).not.toHaveAttribute("aria-disabled"));
+    await waitFor(() => expect(button).not.toHaveAttribute("aria-disabled"));
+    fireEvent.click(button);
+    expect(click).toHaveBeenCalledTimes(1);
   });
 
   it("stops announcing progress when the import fails", async () => {
@@ -507,7 +574,7 @@ describe("SettingsPage data import", () => {
     vi.mocked(importData).mockReturnValue(inFlight.promise);
 
     renderSettings();
-    const input = await screen.findByLabelText(/choose backup file/i);
+    const input = await backupInput();
     selectFile(input, JSON.stringify({ version: 1, exportedAt: "x", collections: [], items: [] }));
 
     const data = within(await dataSection());
@@ -525,13 +592,13 @@ describe("SettingsPage data import", () => {
     // failure is spoken by the `role="alert"` beside the region instead.
     expect(importLiveRegion()).toBe(before);
     expect(importLiveRegion()).toBeEmptyDOMElement();
-    expect(input).toBeEnabled();
+    expect(await pickerButton()).not.toHaveAttribute("aria-disabled");
   });
 
   it("shows an error when the server rejects the import", async () => {
     vi.mocked(importData).mockRejectedValue(new Error("400"));
     renderSettings();
-    const input = await screen.findByLabelText(/choose backup file/i);
+    const input = await backupInput();
     selectFile(input, JSON.stringify({ version: 999 }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/import failed/i);
@@ -571,7 +638,7 @@ describe("SettingsPage background archive imports (#452)", () => {
       .mockReturnValueOnce(nextPoll.promise)
       .mockResolvedValue(job({ phase: "done", imagesDone: 8, summary: IMPORT_SUMMARY }));
     renderSettings();
-    const input = await screen.findByLabelText(/choose backup file/i);
+    const input = await backupInput();
     const before = importLiveRegion();
     selectArchive(input);
 
@@ -594,7 +661,7 @@ describe("SettingsPage background archive imports (#452)", () => {
     vi.mocked(importData).mockResolvedValue({ job: job() });
     vi.mocked(getImportJob).mockResolvedValue(job({ phase: "saving", imagesDone: 8 }));
     renderSettings();
-    selectArchive(await screen.findByLabelText(/choose backup file/i));
+    selectArchive(await backupInput());
     await waitFor(() => expect(screen.getByText("Saving your collections…")).toBeInTheDocument());
     expect(screen.getByRole("progressbar", { name: "Importing images" })).not.toHaveAttribute("value");
   });
@@ -603,15 +670,24 @@ describe("SettingsPage background archive imports (#452)", () => {
     vi.mocked(importData).mockResolvedValue({ job: job() });
     vi.mocked(getImportJob).mockResolvedValue(job({ imagesDone: 1 }));
     renderSettings();
-    const input = await screen.findByLabelText(/choose backup file/i);
+    const button = await pickerButton();
+    const input = await backupInput();
     selectArchive(input);
     await screen.findByRole("progressbar");
-    expect(input).toHaveAttribute("aria-disabled", "true");
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    const click = vi.spyOn(input, "click");
+    fireEvent.click(button);
+    expect(click).not.toHaveBeenCalled();
+    // A refused file is still cleared out of the input, or choosing the same
+    // file after the job ends would fire no change at all (#337). jsdom never
+    // keeps a file input's value, so the reset is observed at its setter.
+    const reset = vi.spyOn(input, "value", "set");
     selectArchive(input);
     expect(importData).toHaveBeenCalledTimes(1);
+    expect(reset).toHaveBeenCalledWith("");
 
     vi.mocked(getImportJob).mockResolvedValue(job({ phase: "done", imagesDone: 8, summary: IMPORT_SUMMARY }));
-    await waitFor(() => expect(input).not.toHaveAttribute("aria-disabled"));
+    await waitFor(() => expect(button).not.toHaveAttribute("aria-disabled"));
   });
 
   it("finds a running import again after a reload, and reports it when it ends", async () => {
@@ -624,7 +700,7 @@ describe("SettingsPage background archive imports (#452)", () => {
       .mockResolvedValue(job({ phase: "done", imagesDone: 8, summary: IMPORT_SUMMARY }));
     renderSettings();
     expect(await screen.findByRole("progressbar", { name: "Importing images" })).toHaveAttribute("value", "2");
-    expect(await screen.findByLabelText(/choose backup file/i)).toHaveAttribute("aria-disabled", "true");
+    expect(await pickerButton()).toHaveAttribute("aria-disabled", "true");
     nextPoll.settle(job({ phase: "done", imagesDone: 8, summary: IMPORT_SUMMARY }));
     await waitFor(() => expect(importLiveRegion()).toHaveTextContent(/imported 2 collections/i));
     expect(importData).not.toHaveBeenCalled();
@@ -638,7 +714,7 @@ describe("SettingsPage background archive imports (#452)", () => {
     renderSettings();
     await waitFor(() => expect(importLiveRegion()).toHaveTextContent(/imported 2 collections/i));
 
-    selectArchive(screen.getByLabelText(/choose backup file/i));
+    selectArchive(await backupInput());
     await waitFor(() => expect(importLiveRegion()).toHaveTextContent("Importing your backup…"));
     // Give a re-adopting effect its chance to run.
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -652,7 +728,7 @@ describe("SettingsPage background archive imports (#452)", () => {
   it("says nothing about an import that had already finished before the page opened", async () => {
     vi.mocked(getCurrentImport).mockResolvedValue(job({ phase: "done", summary: IMPORT_SUMMARY }));
     renderSettings();
-    await screen.findByLabelText(/choose backup file/i);
+    await pickerButton();
     await waitFor(() => expect(getCurrentImport).toHaveBeenCalled());
     expect(importLiveRegion()).toBeEmptyDOMElement();
     expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
@@ -666,7 +742,7 @@ describe("SettingsPage background archive imports (#452)", () => {
     vi.mocked(importData).mockResolvedValue({ job: job() });
     vi.mocked(getImportJob).mockResolvedValue(job({ phase: "failed", failure }));
     renderSettings();
-    selectArchive(await screen.findByLabelText(/choose backup file/i));
+    selectArchive(await backupInput());
     const data = within(await dataSection());
     expect(await data.findByRole("alert")).toHaveTextContent(text);
     expect(importLiveRegion()).toBeEmptyDOMElement();
@@ -677,12 +753,12 @@ describe("SettingsPage background archive imports (#452)", () => {
     vi.mocked(importData).mockResolvedValue({ job: job() });
     vi.mocked(getImportJob).mockRejectedValue(new ApiError(404));
     renderSettings();
-    const input = await screen.findByLabelText(/choose backup file/i);
+    const input = await backupInput();
     selectArchive(input);
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "The import was interrupted, most likely by the server restarting. Nothing from it was kept; try again.",
     );
-    expect(input).not.toHaveAttribute("aria-disabled");
+    expect(await pickerButton()).not.toHaveAttribute("aria-disabled");
   });
 
   it("announces each quarter of the way through, not every image, and not the end", async () => {
@@ -695,7 +771,7 @@ describe("SettingsPage background archive imports (#452)", () => {
       .mockResolvedValueOnce(job({ imagesDone: 7 }))
       .mockResolvedValue(job({ phase: "done", imagesDone: 8, summary: IMPORT_SUMMARY }));
     renderSettings();
-    selectArchive(await screen.findByLabelText(/choose backup file/i));
+    selectArchive(await backupInput());
     await waitFor(() => expect(importLiveRegion()).toHaveTextContent(/imported 2 collections/i));
     const said = Array.from(announcer().children, (node) => node.textContent).filter((text) =>
       text?.startsWith("Import"),
@@ -709,7 +785,7 @@ describe("SettingsPage attaching photos to items already here (#453)", () => {
     renderSettings();
     const box = await screen.findByRole("checkbox", { name: "Also add photos to items you already have" });
     expect(box).not.toBeChecked();
-    const input = screen.getByLabelText(/choose backup file/i);
+    const input = await backupInput();
     const first = selectArchive(input);
     await waitFor(() => expect(importData).toHaveBeenLastCalledWith({ archive: first }, "skip"));
     await waitFor(() => expect(importLiveRegion()).toHaveTextContent(/imported/i));
@@ -724,7 +800,7 @@ describe("SettingsPage attaching photos to items already here (#453)", () => {
       summary: { ...IMPORT_SUMMARY, mediaAttached: 6, mediaOverLimit: 2 },
     });
     renderSettings();
-    selectArchive(await screen.findByLabelText(/choose backup file/i));
+    selectArchive(await backupInput());
     await waitFor(() => expect(importLiveRegion()).toHaveTextContent(/imported 2 collections/i));
     expect(importLiveRegion()).toHaveTextContent("Added 6 images to items you already had.");
     expect(importLiveRegion()).toHaveTextContent(
@@ -734,7 +810,7 @@ describe("SettingsPage attaching photos to items already here (#453)", () => {
 
   it("does not mention attaching or the limit when neither happened", async () => {
     renderSettings();
-    selectArchive(await screen.findByLabelText(/choose backup file/i));
+    selectArchive(await backupInput());
     await waitFor(() => expect(importLiveRegion()).toHaveTextContent(/imported 2 collections/i));
     expect(importLiveRegion()).not.toHaveTextContent(/added|left out/i);
   });
