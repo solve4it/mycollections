@@ -1,4 +1,4 @@
-import type { LinkProps } from "@tanstack/react-router";
+import { type LinkProps, useLinkProps } from "@tanstack/react-router";
 
 /**
  * What `activeOptions` a link inside a screen's own content should take (#354).
@@ -21,12 +21,32 @@ import type { LinkProps } from "@tanstack/react-router";
  * reading — `aria-current="page"` marks "the current page within a set of
  * pages", and a link is that only when it points at the page you are on.
  *
- * That leaves one case where the attribute comes back: the crash screen's way
- * out when the crashed route *is* `/collections`. It is left alone deliberately.
- * The ARIA is accurate there — the link does point at the current page — and
- * what it is accurately reporting is that the control is useless: following it
- * re-renders the same match, the same bug throws, and only Reload actually
- * recovers. Hiding the attribute would make a dead affordance harder to notice,
- * not better. The dead control is the bug, and it is filed as one (#356).
+ * That rule also answers a second question: does following this link go
+ * anywhere at all? A link that is `exact`-active points at the URL already in
+ * the address bar. On the crash screen that makes the way out a dead control —
+ * it re-mounts the match that just threw — so `RouteError` asks
+ * `useLinksToCurrentPage` and leaves the link out there (#356). No crash screen
+ * therefore carries `aria-current`. A search string keeps the link, because
+ * following it then leads to a different address.
  */
 export const CONTENT_LINK_ACTIVE_OPTIONS: LinkProps["activeOptions"] = { exact: true };
+
+/**
+ * Whether `useLinkProps` considered the link active.
+ *
+ * Read through a cast because the hook types its result as plain anchor props,
+ * which carry no `data-*` keys — `data-status` is nonetheless what the library
+ * sets, and what `global.css` styles the active item from.
+ */
+export function isLinkActive(props: object): boolean {
+  return (props as { "data-status"?: string })["data-status"] === "active";
+}
+
+/**
+ * Whether a link to `to` would point at the page on screen — `Link`'s own
+ * `exact` rule (trailing slash ignored, search compared strictly), so this is
+ * true exactly when such a link would carry `aria-current="page"`.
+ */
+export function useLinksToCurrentPage(to: LinkProps["to"]): boolean {
+  return isLinkActive(useLinkProps({ to, activeOptions: CONTENT_LINK_ACTIVE_OPTIONS }));
+}

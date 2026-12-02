@@ -64,7 +64,15 @@ function lastReport(): { context: Record<string, unknown> } {
  * holds the route-change announcement until such a screen publishes a name, and
  * a screen that threw never will.
  */
-function renderThrowingRoute({ arriveFromAnotherPage = false, path = "/boom", initialEntry = path } = {}) {
+function renderThrowingRoute({
+  arriveFromAnotherPage = false,
+  path = "/boom",
+  initialEntry,
+}: {
+  arriveFromAnotherPage?: boolean;
+  path?: string;
+  initialEntry?: string;
+} = {}) {
   const rootRoute = createRootRoute({
     component: () => (
       <Shell>
@@ -88,7 +96,7 @@ function renderThrowingRoute({ arriveFromAnotherPage = false, path = "/boom", in
   });
   const router = createAppRouter({
     routeTree: rootRoute.addChildren([startRoute, boomRoute]),
-    history: createMemoryHistory({ initialEntries: [arriveFromAnotherPage ? "/" : initialEntry] }),
+    history: createMemoryHistory({ initialEntries: [arriveFromAnotherPage ? "/" : (initialEntry ?? path)] }),
   });
   render(<RouterProvider router={router} />);
 }
@@ -213,7 +221,11 @@ describe("the app router's handling of a route render error", () => {
 
     expect(screen.queryByRole("link", { name: "Back to collections" })).toBeNull();
     expect(within(alert).queryAllByRole("link")).toEqual([]);
-    expect(within(alert).getAllByRole("button").map((button) => button.textContent)).toEqual(["Reload"]);
+    expect(
+      within(alert)
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(["Reload"]);
     expect(document.activeElement).toBe(alert);
   });
 
@@ -223,7 +235,11 @@ describe("the app router's handling of a route render error", () => {
     const alert = await screen.findByRole("alert");
 
     expect(within(alert).queryAllByRole("link")).toEqual([]);
-    expect(within(alert).getAllByRole("button").map((button) => button.textContent)).toEqual(["Reload"]);
+    expect(
+      within(alert)
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(["Reload"]);
   });
 
   /**

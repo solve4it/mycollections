@@ -2,6 +2,7 @@ import { useLinkProps, useRouterState } from "@tanstack/react-router";
 import { type ComponentPropsWithRef, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Announcer, AnnouncerProvider, useAnnouncements } from "../lib/announcer.js";
+import { isLinkActive, useLinksToCurrentPage } from "../lib/links.js";
 import { isSamePageName, type PageName, PageNameProvider } from "../lib/page-title.js";
 import { Icon, type IconName } from "./Icon.js";
 
@@ -67,24 +68,13 @@ function NavLink({
     // `disabled` is in the object the hook returns but not in the anchor props
     // it claims to return, so it has to be named here to be dropped.
   }) as ComponentPropsWithRef<"a"> & { disabled?: boolean };
-  const onThisPage = isLinkActive(useLinkProps({ to, activeOptions: { exact: true } }));
+  const onThisPage = useLinksToCurrentPage(to);
 
   return (
     <a {...props} className={className} aria-current={onThisPage ? "page" : isLinkActive(props) ? "true" : undefined}>
       {children}
     </a>
   );
-}
-
-/**
- * Whether `useLinkProps` considered the link active.
- *
- * Read through a cast because the hook types its result as plain anchor props,
- * which carry no `data-*` keys — `data-status` is nonetheless what the library
- * sets, and what `global.css` styles the active item from.
- */
-function isLinkActive(props: object): boolean {
-  return (props as { "data-status"?: string })["data-status"] === "active";
 }
 
 interface ShellProps {
