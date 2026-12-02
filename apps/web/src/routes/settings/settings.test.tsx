@@ -435,7 +435,6 @@ describe("SettingsPage data import", () => {
     expect(button).toHaveAccessibleName("Choose backup file");
     // A description, not news: the import's own region speaks for the import.
     expect(screen.getByText("my-backup.json").closest("[aria-live]")).toBeNull();
-    expect(input.value).toBe("");
 
     await waitFor(() => expect(importLiveRegion()).toHaveTextContent(/imported 2 collections/i));
     selectFile(input, JSON.stringify({ version: 1, exportedAt: "x", collections: [], items: [] }), "other-backup.json");
@@ -444,6 +443,9 @@ describe("SettingsPage data import", () => {
     expect(button).toHaveAccessibleDescription("other-backup.json");
   });
 
+  // A smoke test: jsdom keeps no file input value, so this passes with or
+  // without the reset. The reset itself is pinned at the input's setter in the
+  // busy test below; a real browser's behavior needs the e2e suite.
   it("imports the same file again when it is chosen a second time (#337)", async () => {
     renderSettings();
     const input = await backupInput();
@@ -676,8 +678,13 @@ describe("SettingsPage background archive imports (#452)", () => {
     const click = vi.spyOn(input, "click");
     fireEvent.click(button);
     expect(click).not.toHaveBeenCalled();
+    // A refused file is still cleared out of the input, or choosing the same
+    // file after the job ends would fire no change at all (#337). jsdom never
+    // keeps a file input's value, so the reset is observed at its setter.
+    const reset = vi.spyOn(input, "value", "set");
     selectArchive(input);
     expect(importData).toHaveBeenCalledTimes(1);
+    expect(reset).toHaveBeenCalledWith("");
 
     vi.mocked(getImportJob).mockResolvedValue(job({ phase: "done", imagesDone: 8, summary: IMPORT_SUMMARY }));
     await waitFor(() => expect(button).not.toHaveAttribute("aria-disabled"));

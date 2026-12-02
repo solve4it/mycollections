@@ -95,11 +95,11 @@ export function ImportBackup() {
     // job was adopted on mount can still deliver a file. One chosen while an
     // import is uploading or running is ignored rather than queued — the
     // upload's answer is not the end of an archive import (#452).
-    if (busy) return;
     const file = event.target.files?.[0];
-    // Reset the input so re-selecting the same file fires onChange again.
+    // Reset the input so re-selecting the same file fires onChange again —
+    // before the busy check, so a refused file does not stay stuck in it.
     event.target.value = "";
-    if (!file) return;
+    if (busy || !file) return;
     setFileName(file.name);
 
     setInvalidFile(false);
