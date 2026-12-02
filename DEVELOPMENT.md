@@ -480,6 +480,16 @@ same applies to a control disabled for a _rule_ rather than a request — a lock
 `FieldSchemaBuilder` — where `disabled` also took the `aria-describedby` hint explaining the rule
 out of the tab order, hiding it from exactly the user who cannot see the grey.
 
+A file picker follows the same rule, which a native `<input type="file">` cannot: ARIA does not stop
+its button opening the dialog, and its button cannot be labelled or styled to match the page. So a
+picker is a `hidden` `<input type="file">` behind an ordinary `button-quiet` or `button-primary`
+whose `onClick` refuses while busy and otherwise calls the input's `.click()` — synchronously, since
+the dialog needs the press's user activation (`ImageUploader`, `ImportBackup`, #337). The input is
+out of the tab order and the accessibility tree, so tests reach it by selector (`querySelector`, or
+Playwright's `setInputFiles` on a locator for it) or through Playwright's `filechooser` event from
+the button, never by label. A chosen file's name the page shows is linked to the button with
+`aria-describedby`, and is not a live region: the import's own region speaks for the result.
+
 **An action that removes the control holding focus names where focus goes.** `useFocusHandoff()`
 in `lib/focus-handoff.ts` is the one primitive for it: call the function it returns from the
 handler that is about to remove the control, passing a function that resolves the destination (and,
