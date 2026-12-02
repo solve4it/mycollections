@@ -152,6 +152,13 @@ describe("the app router's handling of a route render error", () => {
     expect(screen.getByRole("navigation", { name: "Main navigation" })).toBeInTheDocument();
   });
 
+  it("keeps the shell's one footer around the crashed screen (#198)", async () => {
+    renderThrowingRoute();
+    await screen.findByRole("alert");
+
+    expect(screen.getAllByRole("contentinfo")).toHaveLength(1);
+  });
+
   /**
    * Focus is not the announcement — the inserted `role="alert"` is (#347) — but a
    * crash destroys whatever was focused, so focus falls to <body> and the tab

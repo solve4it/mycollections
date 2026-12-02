@@ -1,6 +1,13 @@
 import type { Page } from "@playwright/test";
 import { E2E_API_TOKEN } from "../playwright.config.js";
-import { type ApiFixture, expect, expectNoAccessibilityViolations, TINY_PNG, test } from "./fixtures.js";
+import {
+  type ApiFixture,
+  expect,
+  expectNoAccessibilityViolations,
+  focusedControl,
+  TINY_PNG,
+  test,
+} from "./fixtures.js";
 
 /**
  * The WCAG 2.1 AA baseline for #24: every route the app has, scanned in a real
@@ -31,6 +38,9 @@ test.describe("accessibility of the setup screen", () => {
     // is <main>, which has to survive the nav going.
     await expect(page.getByRole("navigation")).toHaveCount(0);
     await expect(page.getByRole("main")).toBeVisible();
+    // The footer is (#198): its links leave the app instead of redirecting back
+    // here, and the scan's contentinfo rules cover it.
+    await expect(page.getByRole("contentinfo")).toContainText("Version ");
 
     await expectNoAccessibilityViolations(page);
   });
@@ -1610,5 +1620,92 @@ test.describe("accessibility", () => {
     // The region itself stays: one that is torn down when it has nothing to say
     // is one that arrives with its text already inside it next time (#326).
     await expect(region).toHaveAttribute("aria-live", "polite");
+  });
+});
+
+/**
+ * The app footer (#198): the page's last in-flow element, so it is what holds the
+ * room for the fixed bottom bar on a phone. jsdom has no layout, so these are the
+ * only checks that the room is actually there, and on the footer rather than on
+ * `<main>`.
+ */
+test.describe("the app footer", () => {
+  test("the footer clears the bottom bar (#198)", async ({ page, api }) => {
+    await api.reset();
+    const collection = await api.createCollection({ name: "Vinyl records", fields: FIELDS });
+    for (let n = 1; n <= 14; n++) await api.createItem(collection.id, { title: `Record ${n}` }, "owned");
+
+    await page.goto(`/collections/${collection.id}`);
+    await expect(page.getByRole("heading", { level: 1, name: "Vinyl records" })).toBeVisible();
+    await expect(page.getByText("Record 14")).toBeVisible();
+
+    const footer = page.getByRole("contentinfo");
+    const links = footer.getByRole("link");
+    await expect(links).toHaveCount(2);
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+
+    const viewport = page.viewportSize();
+    if (!viewport) throw new Error("the projects all set a viewport");
+    const mobile = test.info().project.name === "mobile-dark";
+
+    if (!mobile) {
+      const box = await footer.boundingBox();
+      expect(box, "the footer must render").not.toBeNull();
+      expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(viewport.height + 1);
+      return;
+    }
+
+    const bottomNav = page.getByRole("navigation", { name: "Bottom navigation" });
+    const navBox = await bottomNav.boundingBox();
+    if (!navBox) throw new Error("the bottom bar must render on a phone");
+
+    // Scrolled to the end, every footer link sits wholly above the bar, and the
+    // bar is not what a tap at its centre would hit.
+    for (const link of await links.all()) {
+      const box = await link.boundingBox();
+      if (!box) throw new Error("a footer link must render");
+      expect(box.y + box.height, `${await link.textContent()} must end above the bottom bar`).toBeLessThanOrEqual(
+        navBox.y,
+      );
+      const hit = await link.evaluate(
+        (el, [x, y]) => {
+          const top = document.elementFromPoint(x, y);
+          return top !== null && (top === el || el.contains(top));
+        },
+        [box.x + box.width / 2, box.y + box.height / 2] as const,
+      );
+      expect(hit, `${await link.textContent()} must be what a tap at its centre hits`).toBe(true);
+    }
+
+    // Tab scrolls a control only just into view, at the viewport's foot, which
+    // on a phone is behind the fixed bar. scroll-padding-bottom on <html> stops
+    // it short (2.4.11).
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.locator("body").focus();
+    let stop = "";
+    for (let presses = 0; presses < 80 && stop !== 'link "Documentation"'; presses++) {
+      await page.keyboard.press("Tab");
+      stop = await focusedControl(page);
+    }
+    expect(stop).toBe('link "Documentation"');
+    const focused = await footer.getByRole("link", { name: "Documentation" }).boundingBox();
+    if (!focused) throw new Error("the focused link must render");
+    // 4px for the focus ring: 2px wide, 2px off the control.
+    expect(focused.y + focused.height + 4, "the focused link and its ring must clear the bar").toBeLessThanOrEqual(
+      navBox.y,
+    );
+  });
+
+  test("a short page puts the footer at the window's foot", async ({ page, api }) => {
+    test.skip(test.info().project.name !== "desktop-light", "one layout check is enough; the column is the same");
+    await api.reset();
+
+    await page.goto("/collections");
+    await expect(page.getByRole("heading", { level: 1, name: "No collections yet" })).toBeVisible();
+
+    const viewport = page.viewportSize();
+    const box = await page.getByRole("contentinfo").boundingBox();
+    if (!viewport || !box) throw new Error("the viewport and the footer must both exist");
+    expect(Math.abs(box.y + box.height - viewport.height)).toBeLessThanOrEqual(1);
   });
 });

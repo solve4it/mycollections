@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import { render as baseRender, screen } from "@testing-library/react";
+import { render as baseRender, screen, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearToken, setToken } from "../lib/api-client.js";
@@ -99,13 +99,16 @@ describe("Shell layout", () => {
     expect(logo?.querySelector("svg.icon")).toBeInTheDocument();
   });
 
-  it("stamps the build version into the cabinet footer (#222)", async () => {
+  it("states the version once: the cabinet keeps its stamp, the footer has the number (#198, #222)", async () => {
     render(<RouterProvider router={makeRouter()} />);
-    const footer = (await screen.findByText(/LOCAL-FIRST/)).closest(".sidebar-foot");
+    const stamp = (await screen.findByText("LOCAL-FIRST")).closest(".sidebar-foot");
+    expect(stamp).toHaveTextContent(/^LOCAL-FIRST$/);
     // The version is injected at build time from the release-please manifest, so
-    // assert the real value rather than a loose "contains a v" pattern.
-    expect(footer).toHaveTextContent(`LOCAL-FIRST · v${__APP_VERSION__}`);
-    expect(__APP_VERSION__, "the injected version must look like a semver").toMatch(/^\d+\.\d+\.\d+/);
+    // assert the real value, and that it appears in exactly one place.
+    expect(screen.getAllByText(new RegExp(__APP_VERSION__.replaceAll(".", "\\.")))).toHaveLength(1);
+    expect(
+      within(screen.getByRole("navigation", { name: /main navigation/i })).queryByText(/\d+\.\d+\.\d+/),
+    ).toBeNull();
   });
 
   it("Collections nav links point to /collections", async () => {
@@ -116,5 +119,60 @@ describe("Shell layout", () => {
     for (const link of links) {
       expect(link).toHaveAttribute("href", "/collections");
     }
+  });
+});
+
+describe("App footer (#198)", () => {
+  it("closes the page with one top-level contentinfo: attribution, license, docs and version", async () => {
+    render(<RouterProvider router={makeRouter()} />);
+    const footer = await screen.findByRole("contentinfo");
+    expect(screen.getAllByRole("contentinfo")).toHaveLength(1);
+    expect(footer.tagName).toBe("FOOTER");
+    // A <footer> is contentinfo by itself; an explicit role is redundant.
+    expect(footer).not.toHaveAttribute("role");
+    // Nested in any of these, a <footer> maps to generic and stops being a landmark.
+    expect(footer.closest("main, nav, article, aside, section"), "contentinfo must be top-level").toBeNull();
+    expect(within(footer).getByText("© Solve4It")).toBeInTheDocument();
+    expect(within(footer).getByText(`Version ${__APP_VERSION__}`)).toBeInTheDocument();
+    expect(__APP_VERSION__, "the injected version must look like a semver").toMatch(/^\d+\.\d+\.\d+/);
+    const links = within(footer).getAllByRole("link");
+    // Exactly two tab stops, both leaving in the same tab.
+    expect(
+      links.map((link) => [
+        link.textContent,
+        link.getAttribute("href"),
+        link.getAttribute("rel"),
+        link.getAttribute("target"),
+      ]),
+    ).toEqual([
+      ["Apache-2.0 License", "https://github.com/solve4it/mycollections/blob/main/LICENSE", "license", null],
+      ["Documentation", "https://solve4it.github.io/mycollections/", null, null],
+    ]);
+    for (const link of links) expect(link).toHaveClass("touch-target");
+  });
+
+  it("reads after the content and before the bottom bar, outside the keyed screen", async () => {
+    render(<RouterProvider router={makeRouter()} />);
+    const footer = await screen.findByRole("contentinfo");
+    const main = screen.getByRole("main");
+    const bottomNav = screen.getByRole("navigation", { name: /bottom navigation/i });
+    expect(main.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(footer.compareDocumentPosition(bottomNav) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The pathname-keyed wrapper in __root.tsx remounts on every navigation; the
+    // footer must not go with it.
+    expect(footer.closest(".screen")).toBeNull();
+  });
+
+  it("keeps the footer on the bare setup screen (#371)", async () => {
+    clearToken();
+    render(<RouterProvider router={makeRouter("/setup")} />);
+    expect(await screen.findByRole("contentinfo")).toHaveTextContent(`Version ${__APP_VERSION__}`);
+    expect(screen.queryAllByRole("navigation")).toHaveLength(0);
+  });
+
+  it("keeps the footer on a wrong address", async () => {
+    render(<RouterProvider router={makeRouter("/no-such-page")} />);
+    await screen.findByRole("heading", { name: "Page not found" });
+    expect(screen.getByRole("contentinfo")).toHaveTextContent("© Solve4It");
   });
 });

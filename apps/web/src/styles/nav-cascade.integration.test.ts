@@ -42,7 +42,13 @@ function renderShell() {
           <a class="touch-target" href="/settings">Settings</a>
         </div>
       </nav>
-      <main class="shell-main"></main>
+      <div class="shell-body">
+        <main class="shell-main"></main>
+        <footer class="shell-footer">
+          <a class="touch-target" rel="license" href="https://github.com/solve4it/mycollections/blob/main/LICENSE">Apache-2.0 License</a>
+          <a class="touch-target" href="https://solve4it.github.io/mycollections/">Documentation</a>
+        </footer>
+      </div>
     </div>
     <nav class="shell-bottom-nav">
       <a class="bottom-nav-item touch-target" data-status="active" href="/collections"><span>Collections</span></a>
@@ -70,6 +76,9 @@ function renderShell() {
     primaryCta: pick("a.button-primary"),
     sidebar: pick(".shell-sidebar"),
     bottomNav: pick(".shell-bottom-nav"),
+    main: pick(".shell-main"),
+    footer: pick(".shell-footer"),
+    footerLink: pick('.shell-footer a[href$="/mycollections/"]'),
   };
 }
 
@@ -227,5 +236,45 @@ describe("nav cascade", () => {
     `);
     expect(resolve_(nav.bottomInactive, "background", buggy)).toBe("var(--color-primary)");
     expect(resolve_(nav.bottomInactive, "color", buggy)).toBe("var(--stamp-ink)");
+  });
+});
+
+/**
+ * The app footer (#198). Its links carry `.touch-target` for the 44px minimum,
+ * which is exactly the shape of #259: a sizing utility, and a skin that must not
+ * ride in with it. And the room for the bottom nav and the undo toast moved from
+ * `<main>` onto the footer, the last in-flow element; kept on both, mobile would
+ * get the gap twice.
+ */
+describe("app footer cascade (#198)", () => {
+  const mobile = parseRules(extractBlock(css, "@media (max-width: 767px)"));
+
+  it("paints its links in the footer's own muted ink, not a button or nav skin", () => {
+    const shell = renderShell();
+    expect(resolve_(shell.footerLink, "color")).toBe("inherit");
+    expect(resolve_(shell.footer, "color")).toBe("var(--ink-muted)");
+    const background = resolve_(shell.footerLink, "background") ?? resolve_(shell.footerLink, "background-color");
+    expect(background ?? "none").not.toMatch(PRIMARY_FILL);
+    // Underlined, so a link is not told apart by color alone (WCAG 1.4.1).
+    expect(resolve_(shell.footerLink, "text-decoration")).toMatch(/underline/);
+  });
+
+  it("holds the bottom nav's room on mobile, and gives it back on a bare screen (#371)", () => {
+    const shell = renderShell();
+    expect(resolve_(shell.footer, "padding", mobile)).toContain("var(--bottom-nav-height)");
+    shell.footer.closest(".shell")?.classList.add("shell-bare");
+    expect(resolve_(shell.footer, "padding-bottom", mobile)).toBe("4px");
+  });
+
+  it("keeps the clearance in one place: on the footer, never on <main>", () => {
+    const shell = renderShell();
+    expect(resolve_(shell.footer, "padding")).toContain("var(--overlay-clearance, 0px)");
+    for (const rules of [RULES, mobile]) {
+      for (const property of ["padding", "padding-bottom"]) {
+        expect(resolve_(shell.main, property, rules) ?? "", `.shell-main ${property}`).not.toMatch(
+          /--overlay-clearance|--bottom-nav-height/,
+        );
+      }
+    }
   });
 });
