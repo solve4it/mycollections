@@ -5,6 +5,7 @@ import fastifySensible from "@fastify/sensible";
 import { createErrorReporter, type ErrorReporter, toReportableError } from "@mycollections/core";
 import type { DatabaseHandle } from "@mycollections/db";
 import Fastify from "fastify";
+import type { FailureThrottle } from "./auth-failures.js";
 import { DEFAULT_DEV_ORIGINS, isLoopbackHost, normalizeDevOrigins } from "./config.js";
 import { pathOf } from "./logger.js";
 import { createJobLimiter } from "./media/job-limiter.js";
@@ -50,6 +51,8 @@ export interface AppOptions {
    * `server.ts` passes it only in development on a loopback bind.
    */
   pairing?: PairingOptions;
+  /** The authentication-failure throttle (#247). Defaults to one per app; tests inject a recording one. */
+  authFailures?: FailureThrottle;
 }
 
 /** Strips the port, brackets, casing and any trailing dot from a Host header value. */

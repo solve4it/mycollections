@@ -157,9 +157,23 @@ describe("startupWarnings", () => {
 
   it.each([
     ["the default loopback development setup", {}],
-    ["a loopback production start with a token", { NODE_ENV: "production", API_TOKEN: "explicit-token" }],
+    ["a loopback production start with a 32-character token", { NODE_ENV: "production", API_TOKEN: STRONG_TOKEN }],
   ])("is silent for %s", (_name, env) => {
     expect(startupWarnings(resolve(env))).toEqual([]);
+  });
+
+  // The 32-character floor is enforced only for a non-loopback bind, so a production
+  // start on loopback took any token without a word (#247).
+  it("warns about a short token outside development, without echoing it", () => {
+    const warnings = startupWarnings(resolve({ NODE_ENV: "production", API_TOKEN: "dev-local-token" }));
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(/API_TOKEN/);
+    expect(warnings[0]).toMatch(/32/);
+    expect(warnings[0]).not.toContain("dev-local-token");
+  });
+
+  it("does not warn about a short token in development, where the token file is the usual source", () => {
+    expect(startupWarnings(resolve({ API_TOKEN: "dev-local-token" }))).toEqual([]);
   });
 
   // A replaced CORS allowlist is otherwise invisible: the browser blocks the call and
