@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.0.10](https://github.com/solve4it/mycollections/compare/mycollections-v0.0.9...mycollections-v0.0.10) (2026-12-02)
+
+
+### Features
+
+* **api:** delay repeated authentication failures behind one shared throttle [#247](https://github.com/solve4it/mycollections/issues/247) ([#486](https://github.com/solve4it/mycollections/issues/486)) ([3ca26ab](https://github.com/solve4it/mycollections/commit/3ca26abf77cb2af67d1d2d76a824466b72697402))
+* **core,db,api:** check item values on create and edit ([#465](https://github.com/solve4it/mycollections/issues/465), 1/2) ([#474](https://github.com/solve4it/mycollections/issues/474)) ([54497ec](https://github.com/solve4it/mycollections/commit/54497ece085a1bc8b4e6d5573e97ce418c0086e2))
+* **web:** add the app footer with attribution, license and version [#198](https://github.com/solve4it/mycollections/issues/198) ([#485](https://github.com/solve4it/mycollections/issues/485)) ([69360ae](https://github.com/solve4it/mycollections/commit/69360aeee0acecef177051e56128f9e7e145c33e))
+* **web:** keep the item form to what the server takes ([#465](https://github.com/solve4it/mycollections/issues/465), 2/2) ([#475](https://github.com/solve4it/mycollections/issues/475)) ([383adcb](https://github.com/solve4it/mycollections/commit/383adcb6800b5f68317e7bb07f62d113006a5766))
+
+
+### Bug Fixes
+
+* **db:** compare tags with one Unicode trim and fold in SQL and JavaScript [#403](https://github.com/solve4it/mycollections/issues/403) ([#481](https://github.com/solve4it/mycollections/issues/481)) ([9f66bbf](https://github.com/solve4it/mycollections/commit/9f66bbf925c33abfa71bc665030d7c45e8507a8a))
+* **web:** drop the crash screen's way out where it leads back to the crash [#356](https://github.com/solve4it/mycollections/issues/356) ([#482](https://github.com/solve4it/mycollections/issues/482)) ([9bbdf8a](https://github.com/solve4it/mycollections/commit/9bbdf8a74fa81dd9900823ba17d3ddc1015789db))
+
 ## [0.0.9](https://github.com/solve4it/mycollections/compare/mycollections-v0.0.8...mycollections-v0.0.9) (2026-11-20)
 
 
