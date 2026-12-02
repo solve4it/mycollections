@@ -1,6 +1,14 @@
 import type { Page } from "@playwright/test";
 import { E2E_API_TOKEN } from "../playwright.config.js";
-import { type ApiFixture, expect, expectNoAccessibilityViolations, TINY_PNG, test } from "./fixtures.js";
+import {
+  type ApiFixture,
+  expect,
+  expectNoAccessibilityViolations,
+  focusedControl,
+  NOTHING_FOCUSED,
+  TINY_PNG,
+  test,
+} from "./fixtures.js";
 
 /**
  * The WCAG 2.1 AA baseline for #24: every route the app has, scanned in a real
@@ -31,6 +39,9 @@ test.describe("accessibility of the setup screen", () => {
     // is <main>, which has to survive the nav going.
     await expect(page.getByRole("navigation")).toHaveCount(0);
     await expect(page.getByRole("main")).toBeVisible();
+    // The footer is (#198): its links leave the app instead of redirecting back
+    // here, and the scan's contentinfo rules cover it.
+    await expect(page.getByRole("contentinfo")).toContainText("Version ");
 
     await expectNoAccessibilityViolations(page);
   });
@@ -1610,5 +1621,99 @@ test.describe("accessibility", () => {
     // The region itself stays: one that is torn down when it has nothing to say
     // is one that arrives with its text already inside it next time (#326).
     await expect(region).toHaveAttribute("aria-live", "polite");
+  });
+});
+
+/**
+ * The app footer (#198): the page's last in-flow element, so it is what holds the
+ * room for the fixed bottom bar on a phone. jsdom has no layout, so these are the
+ * only checks that the room is actually there, and on the footer rather than on
+ * `<main>`.
+ */
+test.describe("the app footer", () => {
+  test("the footer clears the bottom bar (#198)", async ({ page, api }) => {
+    // Only a phone has a bar to clear; on desktop any last element ends inside
+    // the scrolled viewport, so the check would prove nothing there. The short
+    // page test covers the desktop layout.
+    test.skip(test.info().project.name !== "mobile-dark", "only a phone has a bottom bar");
+    await api.reset();
+    const collection = await api.createCollection({ name: "Vinyl records", fields: FIELDS });
+    // Nine: long enough to scroll on a phone, and long enough that Tab, left to
+    // itself, parks rows behind the bar.
+    for (let n = 1; n <= 9; n++) await api.createItem(collection.id, { title: `Record ${n}` }, "owned");
+
+    await page.goto(`/collections/${collection.id}`);
+    await expect(page.getByRole("heading", { level: 1, name: "Vinyl records" })).toBeVisible();
+    await expect(page.getByRole("listitem")).toHaveCount(9);
+
+    const footer = page.getByRole("contentinfo");
+    const links = footer.getByRole("link");
+    await expect(links).toHaveCount(2);
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+
+    const viewport = page.viewportSize();
+    if (!viewport) throw new Error("the projects all set a viewport");
+    const bottomNav = page.getByRole("navigation", { name: "Bottom navigation" });
+    const navBox = await bottomNav.boundingBox();
+    if (!navBox) throw new Error("the bottom bar must render on a phone");
+
+    // Scrolled to the end, every footer link sits wholly above the bar, and the
+    // bar is not what a tap at its centre would hit.
+    for (const link of await links.all()) {
+      const box = await link.boundingBox();
+      if (!box) throw new Error("a footer link must render");
+      expect(box.y + box.height, `${await link.textContent()} must end above the bottom bar`).toBeLessThanOrEqual(
+        navBox.y,
+      );
+      const hit = await link.evaluate(
+        (el, [x, y]) => {
+          const top = document.elementFromPoint(x, y);
+          return top !== null && (top === el || el.contains(top));
+        },
+        [box.x + box.width / 2, box.y + box.height / 2] as const,
+      );
+      expect(hit, `${await link.textContent()} must be what a tap at its centre hits`).toBe(true);
+    }
+
+    // Tab scrolls a control only just into view, at the viewport's foot, which
+    // on a phone is behind the fixed bar. scroll-padding-bottom on <html> stops
+    // it short (2.4.11). Every stop is checked, the footer's two included;
+    // without the rule, a row's link and buttons land behind the bar here.
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.locator("body").focus();
+    const behindTheBar: string[] = [];
+    const reached: string[] = [];
+    for (let presses = 0; presses < 80; presses++) {
+      await page.keyboard.press("Tab");
+      const stop = await focusedControl(page);
+      if (stop === NOTHING_FOCUSED) break;
+      reached.push(stop);
+      const covered = await page.evaluate((barTop) => {
+        const focused = document.activeElement;
+        if (!focused || focused.closest(".shell-bottom-nav")) return false;
+        const box = focused.getBoundingClientRect();
+        // A container taller than the room above the bar (the tab panel) cannot
+        // fit, and shows its top; 2.4.11 asks only that it is not wholly hidden.
+        if (box.height > barTop) return false;
+        // 4px for the focus ring: 2px wide, 2px off the control.
+        return box.bottom + 4 > barTop;
+      }, navBox.y);
+      if (covered) behindTheBar.push(stop);
+    }
+    expect(reached, "the walk must reach the footer").toEqual(expect.arrayContaining(['link "Documentation"']));
+    expect(behindTheBar, "stops whose focus ring the bottom bar paints over").toEqual([]);
+  });
+
+  test("a short page puts the footer at the window's foot", async ({ page, api }) => {
+    test.skip(test.info().project.name !== "desktop-light", "one layout check is enough; the column is the same");
+    await api.reset();
+
+    await page.goto("/collections");
+    await expect(page.getByRole("heading", { level: 1, name: "No collections yet" })).toBeVisible();
+
+    const viewport = page.viewportSize();
+    const box = await page.getByRole("contentinfo").boundingBox();
+    if (!viewport || !box) throw new Error("the viewport and the footer must both exist");
+    expect(Math.abs(box.y + box.height - viewport.height)).toBeLessThanOrEqual(1);
   });
 });

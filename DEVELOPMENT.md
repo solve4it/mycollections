@@ -236,7 +236,7 @@ Wiring:
 - **Web** — route render errors are caught by TanStack Router (`defaultOnCatch` → `onRouterCatch`), everything else by the top-level `ErrorBoundary`, `window` `error`/`unhandledrejection` handlers, and the React Query cache `onError`. Users can opt out via Settings → Privacy (persisted in `localStorage`, checked on every capture).
 - **Both React paths report a `componentStack`.** `defaultOnCatch` and `ErrorBoundary.componentDidCatch` each receive React's `ErrorInfo`, and its `componentStack` is the only part of a report that says _which_ component threw. Pass it; a handler typed without it silently loses that. It is optional on `onRouterCatch` so a bare call still reports — an absent stack leaves the key off rather than writing `undefined`, since `buildErrorReport` keeps only primitive context values.
 - **`defaultOnCatch` only fires where an error component is configured.** The router mounts its per-route `CatchBoundary` only when `errorComponent` (or the router's `defaultErrorComponent`) resolves for that match, and `defaultOnCatch` _is_ that boundary's `componentDidCatch`. Configure only the handler and it can never be called — which is what #319 was: the throw passed every route to the router's _global_ boundary (`Matches.js`), which reports nothing in any environment and renders the library's own `ErrorComponent`, a red `<pre>` holding `error.message`, expanded in dev and one "Show Error" button away in production. So the missing error component was a privacy leak as well as a missing screen. `createAppRouter` (`apps/web/src/router.ts`) now sets both, and is the seam `router.test.tsx` uses to drive a throw through the app's real options.
-- **The two crash screens, and why they are two** (`apps/web/src/components/ErrorScreen.tsx`). `RouteError` is the `defaultErrorComponent`: a route's boundary replaces the _screen_, so the shell is still standing and it can offer a link back to /collections — except when the crash is _at_ /collections, where following it would only re-mount the match that threw and report twice, so Reload stands alone there (#356; the check is `useLinksToCurrentPage` in `lib/links.ts`, `Link`'s own `exact` rule). `AppErrorScreen` is the root route's own `errorComponent` and the `ErrorBoundary`'s fallback: the root's boundary wraps the root component, so a throw in `Root` or `Shell` renders with no nav, no `<main>` landmark and nothing left maintaining `document.title` — it brings all three, and offers only Reload, since routing is not known to work from there. Neither takes the boundary's `reset`: it only clears boundary state, so a deterministic render bug throws again and reports twice, and `router.invalidate()` rebuilds every committed match, resetting the boundary once per store update on the way through.
+- **The two crash screens, and why they are two** (`apps/web/src/components/ErrorScreen.tsx`). `RouteError` is the `defaultErrorComponent`: a route's boundary replaces the _screen_, so the shell is still standing and it can offer a link back to /collections — except when the crash is _at_ /collections, where following it would only re-mount the match that threw and report twice, so Reload stands alone there (#356; the check is `useLinksToCurrentPage` in `lib/links.ts`, `Link`'s own `exact` rule). `AppErrorScreen` is the root route's own `errorComponent` and the `ErrorBoundary`'s fallback: the root's boundary wraps the root component, so a throw in `Root` or `Shell` renders with no nav, no `<main>` landmark and nothing left maintaining `document.title` — it brings all three, and offers only Reload, since routing is not known to work from there. `RouteError` keeps the shell's footer around it; `AppErrorScreen` brings `<main>` but no footer, deliberately (#198): it is the last resort, with nothing but Reload, and with no shell around it there is never a second `contentinfo` to tell apart. Neither takes the boundary's `reset`: it only clears boundary state, so a deterministic render bug throws again and reports twice, and `router.invalidate()` rebuilds every committed match, resetting the boundary once per store update on the way through.
 - **One surface, five screens, and focus is a prop** (#349). `FailureSurface` in that same file is the `<h1>` + explanation + optional actions block behind every full-page failure: the two crash screens above, and the three route-level load failures in `routes/collections/index.tsx`, `$id.tsx` and `edit.tsx` that each hand-rolled the markup until #349. It takes `title` and `description` as **already-translated strings**, not keys — both defects fixed in #347 were namespace mistakes at those call sites, and a string argument makes the wrong pair visible where a bare `t("error_title")` reads identically in every namespace. It also keeps the `t()` calls in the route files, which is the only reason `locale-keys.integration.test.ts` can still bind them to a namespace; pass keys through a prop instead and that scan goes silently vacuous. Taking focus is opt-in via `claimFocus`, for the reason in the next two bullets — the crash screens pass it, the load failures do not, and the default is the safe way round.
 - **The crash screens carry `role="alert"` _and_ take focus, and the two are not the same mechanism.** The role is the announcement: `alert` is the one live region a user agent fires an event for **on creation**, so inserting one announces it — unlike `aria-live`/`role="status"`, where the "persistent and empty, filled afterwards" rule below genuinely applies. #319 originally claimed these screens were an exception to that rule; they are not, and #347 corrected it. The focus is for two other things: a crash destroys whatever was focused, so focus falls to `<body>` and the tab order restarts at the top of the document (WCAG 2.4.3) — and browsers suppress live-region events until the document has loaded, which is exactly `AppErrorScreen` on a first paint. It is guarded on `document.activeElement` being `<body>` or nothing, the same guard `Shell.tsx` uses, so it never takes focus away from something that survived.
 - **The route-level failure screens keep the role for a different reason again, and decline the focus.** `routes/collections/index.tsx`, `$id.tsx` and `edit.tsx` replace the screen when their query fails — which, with React Query's default three retries and no `retry` override in `lib/query-client.ts`, is about **seven seconds after the navigation**, not with it. By then focus has settled: on the nav (which lives outside the pathname-keyed wrapper and survives) or on `<main>` (where the shell put it), and moving it that long after a user action is a hazard rather than a help. Focus management cannot announce these; the role is the only thing that does. #346 proposed removing the role and was closed for exactly this. Since #349 the declining is explicit — they omit `claimFocus` — rather than implicit in not using the shared component, and `ErrorScreen.test.tsx` pins the default, which nothing else would.
@@ -407,9 +407,16 @@ rendered page. Two spec files drive the parts it cannot see.
 
 - `a11y.spec.ts` holds the axe scans, plus a `keyboard access` block about focus **management** —
   the skip link, and where focus lands after a client-side navigation — and one spec that scans the
-  app in a navigated-into state rather than after a page load.
+  app in a navigated-into state rather than after a page load. Every scan runs a second pass of
+  best-practice rules no `wcag*` tag covers (`STRUCTURAL_RULES` in `e2e/fixtures.ts`): `region`,
+  `landmark-one-main`, `heading-order`, `page-has-heading-one`, and, since the app footer (#198),
+  `landmark-contentinfo-is-top-level`, `landmark-no-duplicate-contentinfo` and `landmark-unique`.
+  A `the app footer` block checks the layout jsdom cannot: the footer's links clear the bottom
+  bar on a phone, by scroll and by Tab, and a short page puts the footer at the window's foot.
 - `keyboard.spec.ts` is the keyboard **traversal** sweep: for every screen, the whole tab sequence
-  in order; that Shift+Tab retraces it and that no screen traps focus; that every action is
+  in order (the footer's two links, `FOOTER`, come after every screen's content, setup included:
+  last on a desktop, just before the bottom bar on a phone); that Shift+Tab retraces it and that no
+  screen traps focus; that every action is
   operable by key, with Space as well as Enter where the control is a button; and — the two blocks
   at the end of the file — where focus is left by an action that takes the control holding it away,
   or marks it busy.
@@ -565,7 +572,12 @@ replaces it rather than leaving focus on an Undo that has silently changed which
 page's foot, by design. `useOverlayClearance()` (`lib/overlay-clearance.ts`) measures how much of
 the viewport it covers while it holds anything and publishes it as `--overlay-clearance` on `<html>`,
 which `global.css` turns into `scroll-padding-bottom` (Tab's own scrolling stops short of the strip)
-and extra foot padding on `<main>` (the last control on the page has room to scroll into). Neither
+and extra foot padding on `.shell-footer` (the last control on the page has room to scroll into).
+That padding lives on the footer because the footer is the page's last in-flow element (#198); it
+was on `<main>` before there was one, and kept on both, a phone would get the gap twice. With no
+toast up, the same two rules fall back on a phone to the fixed bottom bar's height: the footer
+keeps its room, and `html`'s `scroll-padding-bottom` is `--bottom-nav-height` plus 8px for the
+ring, so Tab never leaves a control behind the bar either. Neither
 covers a scripted `focus()` — Chromium's scroll-if-needed ignores `scroll-padding`, and every handoff
 above is a scripted `focus()` — so the hook also scrolls a control that takes focus under the strip
 up by exactly the overlap, and checks the focused control again on the frame after each measure. The
@@ -935,7 +947,14 @@ That default is right for the nav and wrong for everything else, which is the wh
   token and redirects to `/setup` without one, so on `/setup` each nav link was a silent no-op: the
   redirect left the page id unchanged, so nothing was announced and focus never moved. `/setup`
   declares `staticData: { bare: true }`, and the shell (`useIsBare`) leaves out the skip link and both
-  nav landmarks — `<main>` and the announcer stay.
+  nav landmarks — `<main>`, the footer and the announcer stay. The footer stays because its links
+  leave the app instead of redirecting back to `/setup`, and the docs are where pairing is explained.
+- **The footer is the one `contentinfo` (#198).** `Shell.tsx` renders a `<footer>` as a sibling of
+  `<main>` inside `.shell-body`, after the content and before the bottom bar, outside every `bare`
+  guard and outside the pathname-keyed screen wrapper. Its place is the contract: a `<footer>`
+  nested in `<main>`, a `<nav>` or a sectioning element (`article`, `aside`, `section`) maps to
+  generic and stops being a landmark, which no WCAG rule notices. `Shell.test.tsx` pins it, and
+  axe's contentinfo rules now enforce it on every scan.
 - **One token guard, by position in the tree (#420).** The guard is the `beforeLoad` of
   `authenticatedRoute` (`routes/_authenticated.tsx`), a pathless layout route — an `id`, no `path`,
   no component — so its children keep their URLs and it adds nothing to the DOM or to what the shell

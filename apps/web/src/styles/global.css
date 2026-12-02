@@ -283,7 +283,10 @@ h2 {
 /* Shell: full-height flex layout */
 .shell {
   display: flex;
-  min-height: 100vh;
+  /* The visible viewport (#198): on a phone 100vh is the large viewport, so a
+     short page's footer would start under the fixed bar while the browser's
+     toolbar shows. */
+  min-height: 100dvh;
 }
 
 /* Sidebar — the cabinet. Dark in BOTH themes (#222): the nav is the only dark
@@ -373,7 +376,7 @@ h2 {
   background: var(--manila);
 }
 
-/* LOCAL-FIRST · v0.0.0 — the typewritten label voice, pinned to the bottom. */
+/* LOCAL-FIRST — the typewritten label voice, pinned to the bottom. */
 .sidebar-foot {
   margin-top: auto;
   padding: 12px 12px 2px;
@@ -396,14 +399,51 @@ h2 {
   align-items: center;
 }
 
+/* The paper column (#198): the page, then the footer. Stretches to the shell's
+   full height, so a short page puts the footer at the window's foot. */
+.shell-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 /* Main content */
 .shell-main {
   flex: 1;
   min-width: 0;
   padding: 24px;
-  /* Room for the last control on the page to scroll up clear of the undo toast
-     strip while it is up (#372); --overlay-clearance is only set then. */
-  padding-bottom: calc(24px + var(--overlay-clearance, 0px));
+}
+
+/* App footer (#198). The page's last in-flow element, so it holds the room for
+   the last control on the page to scroll up clear of the undo toast strip while
+   it is up (#372), which <main> used to hold; --overlay-clearance is only set
+   then. Move this room, never copy it: kept on <main> as well, the gap doubles. */
+.shell-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-4);
+  padding: 0 24px calc(4px + var(--overlay-clearance, 0px));
+  border-top: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+  color: var(--ink-muted);
+}
+
+/* Underlined, so a link is not told apart by color alone (WCAG 1.4.1).
+   :any-link (visited or not) lifts this above the a.touch-target button skins,
+   so the 44px utility never brings a fill with it (#259), and keeps it clear of
+   the ring rules above in Biome's noDescendingSpecificity. */
+.shell-footer a:any-link {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.shell-footer a:hover {
+  color: var(--ink);
 }
 
 /* The browser's own focus scrolling stops short of the toast strip, so a
@@ -1986,16 +2026,31 @@ p[role="alert"] {
 
   .shell-main {
     padding: 16px;
-    /* The clearance is measured from the viewport's foot, so it already covers
-       the bottom nav the toast sits above: it replaces the nav's room rather
-       than adding to it. A fallback rather than max(): the clearance is only
-       ever set while the toast is up, and the toast is always above the nav. */
-    padding-bottom: calc(var(--overlay-clearance, var(--bottom-nav-height)) + 16px);
+  }
+
+  /* The clearance is measured from the viewport's foot, so it already covers
+     the bottom nav the toast sits above: it replaces the nav's room rather
+     than adding to it. A fallback rather than max(): the clearance is only
+     ever set while the toast is up, and the toast is always above the nav. */
+  .shell-footer {
+    padding: 0 16px calc(var(--overlay-clearance, var(--bottom-nav-height)) + 4px);
   }
 
   /* No bottom nav on a bare screen (#371), so no room kept for one. */
-  .shell-bare .shell-main {
-    padding-bottom: 16px;
+  .shell-bare .shell-footer {
+    padding-bottom: 4px;
+  }
+
+  /* Tab scrolls the next control just into view at the viewport's foot, which
+     on a phone is behind the fixed bar; stop short of it (#198, WCAG 2.4.11).
+     The 8px is the focus ring and a gap, the same OVERLAY_GAP_PX the measured
+     clearance already includes (lib/overlay-clearance.ts). */
+  html {
+    scroll-padding-bottom: var(--overlay-clearance, calc(var(--bottom-nav-height) + 8px));
+  }
+
+  html:has(.shell-bare) {
+    scroll-padding-bottom: var(--overlay-clearance, 0px);
   }
 }
 

@@ -144,11 +144,21 @@ const WCAG_2_1_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 /**
  * Structural rules axe classifies as best-practice rather than WCAG, so they run
  * under no `wcag*` tag. The Shell commits to exactly this structure — a skip
- * link, two labelled `<nav>`s, `<main id="main-content">`, one `<h1>` per screen
- * — and losing it is the kind of regression that costs a screen-reader user the
- * page while every WCAG rule still passes.
+ * link, two labelled `<nav>`s, `<main id="main-content">`, one top-level
+ * `<footer>` contentinfo (#198), one `<h1>` per screen — and losing it is the
+ * kind of regression that costs a screen-reader user the page while every WCAG
+ * rule still passes. A `<footer>` nested in `<main>`, a `<nav>` or a sectioning
+ * element maps to generic, which only the contentinfo rules notice.
  */
-const STRUCTURAL_RULES = ["region", "landmark-one-main", "heading-order", "page-has-heading-one"];
+const STRUCTURAL_RULES = [
+  "region",
+  "landmark-one-main",
+  "heading-order",
+  "page-has-heading-one",
+  "landmark-contentinfo-is-top-level",
+  "landmark-no-duplicate-contentinfo",
+  "landmark-unique",
+];
 
 interface AxeResultNode {
   target: unknown[];

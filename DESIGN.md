@@ -131,9 +131,11 @@ bottom nav's active tab is manila with a matching notch — presence, not just h
 forced-colors mode. Measured: `--cabinet-muted` 6.58/7.08, `--cabinet-ink` on the active pill
 9.52/13.02, `--manila` 7.35/9.54 (light/dark).
 
-Wordmark is `--font-display` at 700; the footer is `--font-mono`, letter-spaced, reading
-`LOCAL-FIRST · v<version>` — the version injected at build time from the release-please
-manifest, so the chrome always states what it is and what it is running.
+Wordmark is `--font-display` at 700; the cabinet's foot is a `--font-mono`, letter-spaced
+`LOCAL-FIRST` stamp. The version moved to the paper footer (#198), below the page: `--font-mono`
+at 0.75rem in `--ink-muted` over a `--line` hairline, with underlined links (not color alone) —
+© Solve4It, the license, the docs, and the version injected at build time from the release-please
+manifest, so the chrome still states what it is and what it is running.
 
 **Focus rings** are `:focus-visible` only (a mouse click should not ring a button), 2px with a
 2px offset: `--focus` on paper, `--focus-on-cabinet` on the sidebar and bottom nav. This split is not

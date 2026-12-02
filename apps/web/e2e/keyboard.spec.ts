@@ -73,6 +73,8 @@ const nameStop = (item: string) => `link "${item}"`;
 
 const SKIP_LINK = 'link "Skip to main content"';
 const NAV = ['link "Collections"', 'link "Settings"'];
+/** The app footer's two ways out (#198): after every screen's content, on every screen, setup included. */
+const FOOTER = ['link "Apache-2.0 License"', 'link "Documentation"'];
 
 /**
  * The whole tab sequence for a screen, given the stops its own content adds.
@@ -84,10 +86,12 @@ const NAV = ['link "Collections"', 'link "Settings"'];
  * altogether. So the same DOM is two genuinely different journeys — through the
  * cabinet and then into the drawer at desktop width, through the drawer and out
  * to the bottom bar on a phone — and the skip link is what makes the second one
- * bearable. Said once here so each screen below only has to declare itself.
+ * bearable. The footer (#198) is a sibling of `<main>` in both, so its two links
+ * follow the content: last on a desktop, just before the bottom bar on a phone.
+ * Said once here so each screen below only has to declare itself.
  */
 function wholeSequence(content: string[]): string[] {
-  return onMobile() ? [SKIP_LINK, ...content, ...NAV] : [SKIP_LINK, ...NAV, ...content];
+  return onMobile() ? [SKIP_LINK, ...content, ...FOOTER, ...NAV] : [SKIP_LINK, ...NAV, ...content, ...FOOTER];
 }
 
 /**
@@ -98,10 +102,11 @@ function wholeSequence(content: string[]): string[] {
  * Chromium keeps a sequential focus navigation starting point where the removed
  * control was, so Tab resumes there rather than at the top. The nav is the only
  * difference from `wholeSequence` — on a phone it is after the content and so
- * still ahead of the walk, while the sidebar has long since been passed.
+ * still ahead of the walk, while the sidebar has long since been passed. The
+ * footer's links (#198) are after the content in both, so always still ahead.
  */
 function restOfSequence(content: string[]): string[] {
-  return onMobile() ? [...content, ...NAV] : content;
+  return onMobile() ? [...content, ...FOOTER, ...NAV] : [...content, ...FOOTER];
 }
 
 function onMobile(): boolean {
@@ -122,11 +127,12 @@ test.describe("keyboard traversal of every screen", () => {
     test.use({ storageState: { cookies: [], origins: [] } });
 
     /**
-     * The form and nothing else (#371). The shell's nav and skip link are not
-     * on this screen: every destination they offered redirected straight back
-     * here, so "Collections" was a link that did nothing and said nothing. With
-     * no token there is nowhere else to go, so the first-run screen offers
-     * nowhere else.
+     * The form, then the footer's way out to the docs (#371, #198). The shell's
+     * nav and skip link are not on this screen: every destination they offered
+     * redirected straight back here, so "Collections" was a link that did
+     * nothing and said nothing. With no token there is nowhere else in the app
+     * to go. The footer stays because its links leave the app rather than
+     * redirecting back, and the docs are where pairing is explained.
      */
     test("asking for a token", async ({ page }) => {
       await page.goto("/setup");
@@ -135,6 +141,7 @@ test.describe("keyboard traversal of every screen", () => {
       expect(await tabOrder(page), "the tab order of the setup screen").toEqual([
         'textbox "API token or pairing link"',
         'button "Connect"',
+        ...FOOTER,
       ]);
     });
 
@@ -150,6 +157,7 @@ test.describe("keyboard traversal of every screen", () => {
       expect(await tabOrder(page), "the tab order of the setup screen after a refused link").toEqual([
         'textbox "API token or pairing link"',
         'button "Connect"',
+        ...FOOTER,
       ]);
     });
 

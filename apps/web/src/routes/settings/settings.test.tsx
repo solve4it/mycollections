@@ -215,10 +215,18 @@ describe("SettingsPage", () => {
 
   it("unpairing removes the stored token and goes to /setup", async () => {
     localStorage.setItem("api_token", "some-token");
+    // The token follows the store, as the real one does. With the file's fixed
+    // "test-token", /setup's guard saw a token after unpairing and redirected to
+    // /collections, which this tree lacks — a global not-found that only showed
+    // as a warning when it beat cleanup, while the pathname check passed on the
+    // transient pending location.
+    vi.mocked(getToken).mockImplementation(() => localStorage.getItem("api_token"));
     const { router } = renderSettings();
     fireEvent.click(await screen.findByRole("button", { name: "Unpair this browser" }));
     expect(localStorage.getItem("api_token")).toBeNull();
-    await waitFor(() => expect(router.state.location.pathname).toBe("/setup"));
+    await waitFor(() => expect(router.state.status).toBe("idle"));
+    expect(router.state.location.pathname).toBe("/setup");
+    expect(await screen.findByLabelText("API token or pairing link")).toBeInTheDocument();
   });
 });
 

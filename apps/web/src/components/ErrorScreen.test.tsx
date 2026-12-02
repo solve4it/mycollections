@@ -60,6 +60,19 @@ describe("AppErrorScreen", () => {
   });
 
   /**
+   * The app footer lives in the shell, and this screen is what renders when the
+   * shell itself threw. A deliberate exception to "every page" (#198): the last
+   * resort keeps nothing but Reload, and with no shell around it there is never
+   * a second contentinfo to tell apart.
+   */
+  it("is the shell-less last resort: a main landmark and no footer (#198)", () => {
+    render(<AppErrorScreen />);
+
+    expect(screen.getByRole("main")).toBeInTheDocument();
+    expect(screen.queryByRole("contentinfo")).toBeNull();
+  });
+
+  /**
    * A crash destroys whatever was focused, focus falls to <body>, and the tab
    * order restarts at the top of the document (WCAG 2.4.3). The container is what
    * takes it, not the heading: the container carries role="alert" — which is what
