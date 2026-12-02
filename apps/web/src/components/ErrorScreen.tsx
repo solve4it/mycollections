@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { CONTENT_LINK_ACTIVE_OPTIONS } from "../lib/links.js";
+import { CONTENT_LINK_ACTIVE_OPTIONS, useLinksToCurrentPage } from "../lib/links.js";
 import { usePageTitle } from "../lib/page-title.js";
 
 /**
@@ -104,6 +104,9 @@ export function FailureSurface({ title, description, claimFocus = false, childre
   );
 }
 
+/** Where the crash screen's way out leads; the link and the check must never drift. */
+const RECOVERY_TO = "/collections" as const;
+
 /**
  * The router's `defaultErrorComponent` — the screen a route render error leaves
  * behind, inside the shell that survived it.
@@ -114,7 +117,11 @@ export function FailureSurface({ title, description, claimFocus = false, childre
  * `router.invalidate()` rebuilds every committed match, which resets the
  * boundary once per store update on the way through. Reload is the control that
  * actually clears the module state a crash may have left behind, and is what the
- * copy already promises. The link out is the cheaper half of the same offer.
+ * copy already promises. The link out is the cheaper half of the same offer —
+ * where it leads somewhere else. At its own destination following it is the
+ * same re-mount and second report, so it is left out and Reload stands alone
+ * (#356). It is decided at mount, never removed under the user, so no focus
+ * handoff is owed.
  *
  * Publishes an *unnamed* page rather than a title of its own. The shell holds
  * the route-change announcement until a `dynamicTitle` route's screen has
@@ -128,15 +135,21 @@ export function FailureSurface({ title, description, claimFocus = false, childre
 export function RouteError() {
   const { t } = useTranslation("common");
   usePageTitle({ status: "unnamed" });
+  // Frozen at mount: the router moves its location store before the next
+  // match commits, so a live read would unmount the focused link mid-way
+  // through the very navigation it started.
+  const [atDestination] = useState(useLinksToCurrentPage(RECOVERY_TO));
 
   return (
     <FailureSurface title={t("error_title")} description={t("error_message")} claimFocus>
       {/* A way out is an action, not a statement about where the user is: a
           crash inside `/collections` made this link prefix-active, so it
           announced itself as the current page (#354). */}
-      <Link to="/collections" className="touch-target" activeOptions={CONTENT_LINK_ACTIVE_OPTIONS}>
-        {t("error_back_to_collections")}
-      </Link>
+      {!atDestination && (
+        <Link to={RECOVERY_TO} className="touch-target" activeOptions={CONTENT_LINK_ACTIVE_OPTIONS}>
+          {t("error_back_to_collections")}
+        </Link>
+      )}
       <ReloadButton />
     </FailureSurface>
   );
