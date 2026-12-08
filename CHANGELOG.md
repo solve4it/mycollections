@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.11](https://github.com/solve4it/mycollections/compare/mycollections-v0.0.10...mycollections-v0.0.11) (2026-12-08)
+
+
+### Bug Fixes
+
+* **deps:** update all non-major dependencies ([#487](https://github.com/solve4it/mycollections/issues/487)) ([b5fb8e5](https://github.com/solve4it/mycollections/commit/b5fb8e59848f58e01c831cd41bc78521dc70df1a))
+
 ## [0.0.10](https://github.com/solve4it/mycollections/compare/mycollections-v0.0.9...mycollections-v0.0.10) (2026-12-02)
 
 
