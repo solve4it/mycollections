@@ -29,14 +29,14 @@
     "@fastify/bearer-auth": "^10.1.4",
     "@fastify/cors": "^11.4.3",
     "@fastify/helmet": "^13.2.1",
-    "@fastify/multipart": "^10.1.9",
+    "@fastify/multipart": "^10.1.10",
     "@fastify/sensible": "^6.0.8",
-    "@fastify/swagger": "^9.9.5",
+    "@fastify/swagger": "^9.10.0",
     "@fastify/swagger-ui": "^6.1.5",
     "@mycollections/auth": "workspace:*",
     "@mycollections/core": "workspace:*",
     "@mycollections/db": "workspace:*",
-    "fastify": "^5.12.8",
+    "fastify": "^5.12.10",
     "sharp": "0.35.6",
     "yauzl": "3.4.0",
     "yazl": "3.3.1"
@@ -44,8 +44,8 @@
   "devDependencies": {
     "@types/yauzl": "3.4.0",
     "@types/yazl": "3.3.1",
-    "tsx": "^4.23.15",
-    "typescript": "^7.0.2",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
     "vitest": "^5.1.2"
   }
 }
